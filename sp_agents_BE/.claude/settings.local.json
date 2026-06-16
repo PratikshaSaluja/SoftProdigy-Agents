@@ -1,0 +1,24 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(grep -v \"^$\")",
+      "Bash(python3 -m pytest --collect-only)",
+      "Bash(pip show:*)",
+      "Bash(pip3 show:*)",
+      "Bash(python -m pytest tests/ --collect-only)",
+      "Bash(python3 -m pytest tests/ -v)",
+      "Bash(python -m pytest tests/agents/seo_brief/test_tools.py -v)",
+      "Bash(python3 -m pytest tests/agents/seo_brief/test_tools.py -v)",
+      "Bash(python -c \"from langsmith import traceable; help\\(traceable\\)\")",
+      "Bash(python3 -c \"from langsmith import traceable; import inspect; print\\(inspect.signature\\(traceable\\)\\)\")",
+      "Bash(python -m pytest tests/agents/seo_brief/test_agent.py -v)",
+      "Bash(pytest tests/agents/seo_brief/test_agent.py -v)",
+      "Bash(python3 -m pytest --version)",
+      "Bash(python3 -m pytest tests/agents/seo_brief/test_agent.py -v)",
+      "Bash(python -m pytest tests/api/test_seo_brief_route.py -v)",
+      "Bash(python3 -m pytest tests/api/test_seo_brief_route.py -v)",
+      "Bash(python3 -m pytest --co -q)",
+      "Bash(python3 -m pytest)"
+    ]
+  }
+}

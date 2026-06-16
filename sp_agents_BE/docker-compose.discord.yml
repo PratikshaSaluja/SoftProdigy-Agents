@@ -1,0 +1,8 @@
+services:
+  discord:
+    build:
+      context: .
+      dockerfile: Dockerfile.discord
+    restart: unless-stopped
+    env_file:
+      - .env

@@ -1,0 +1,70 @@
+{
+  "realm": "sp_agents",
+  "enabled": true,
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "resetPasswordAllowed": false,
+  "editUsernameAllowed": false,
+  "sslRequired": "external",
+  "roles": {
+    "realm": [
+      {
+        "name": "user",
+        "description": "SP Agents user"
+      }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "sp-agents-web",
+      "name": "SP Agents Web",
+      "enabled": true,
+      "publicClient": true,
+      "directAccessGrantsEnabled": false,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "protocol": "openid-connect",
+      "rootUrl": "http://127.0.0.1:3873",
+      "baseUrl": "http://127.0.0.1:3873",
+      "redirectUris": [
+        "http://127.0.0.1:3873/*",
+        "http://localhost:3873/*"
+      ],
+      "webOrigins": [
+        "http://127.0.0.1:3873",
+        "http://localhost:3873",
+        "+"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      },
+      "defaultClientScopes": [
+        "basic",
+        "web-origins",
+        "acr",
+        "profile",
+        "roles",
+        "email"
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "hughes.brian@company.com",
+      "email": "hughes.brian@company.com",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Brian",
+      "lastName": "Hughes",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Secure-Password-123$%^",
+          "temporary": false
+        }
+      ],
+      "realmRoles": ["user"]
+    }
+  ]
+}

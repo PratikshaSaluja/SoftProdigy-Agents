@@ -1,0 +1,7 @@
+{
+  "dependencies": ["."],
+  "graphs": {
+    "seo_brief_agent": "./agents/seo_brief/studio_graph.py:graph"
+  },
+  "env": ".env"
+}

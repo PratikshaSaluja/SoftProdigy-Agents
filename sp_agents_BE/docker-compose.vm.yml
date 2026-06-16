@@ -1,0 +1,18 @@
+# Reference for the optional GCE VM stack (see infra/gcp/templates/docker-compose.vm.yml.tpl).
+# On the VM, Terraform writes /opt/sp-agents/docker-compose.yml with the real Artifact Registry image URI.
+services:
+  api:
+    image: us-central1-docker.pkg.dev/PROJECT_ID/sp-agents/sp-agents-be:latest
+    restart: always
+    ports:
+      - "8080:8080"
+    env_file:
+      - /opt/sp-agents/.env
+    command: ["sh", "-c", "exec uvicorn api.main:app --host 0.0.0.0 --port 8080"]
+
+  discord:
+    image: us-central1-docker.pkg.dev/PROJECT_ID/sp-agents/sp-agents-be:latest
+    restart: always
+    env_file:
+      - /opt/sp-agents/.env
+    command: ["python", "discord_client.py"]

@@ -1,0 +1,4 @@
+# Use the root stack instead:
+#   cd .. && docker compose up --build
+#
+# See /docker-compose.yml at the SP Agents repo root.
