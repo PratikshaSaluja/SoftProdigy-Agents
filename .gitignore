@@ -1,0 +1,58 @@
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Python (sp_agents_BE)
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+*.db
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+.venv/
+venv/
+.langgraph_api/
+
+# Node / Angular (sp_agents_FE)
+sp_agents_FE/fuse/
+node_modules/
+dist/
+tmp/
+out-tsc/
+bazel-out/
+npm-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.angular/
+.sass-cache/
+coverage/
+libpeerconnection.log
+testem.log
+typings/
+
+# IDEs and editors
+.idea/
+.project
+.classpath
+.c9/
+*.launch
+.settings/
+*.sublime-workspace
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+.history/
+
+# AI / local tooling
+.claude/settings.local.json
+
+# System files
+.DS_Store
+Thumbs.db

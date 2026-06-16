@@ -1,0 +1,54 @@
+# Version control and CI
+.git
+.github
+.gitignore
+.dockerignore
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Python build artifacts (sp_agents_BE)
+**/__pycache__
+**/*.pyc
+**/*.pyo
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+**/*.egg-info
+.venv
+venv
+**/.langgraph_api
+
+# Node / Angular build artifacts (sp_agents_FE)
+**/node_modules
+**/dist
+**/.angular
+**/tmp
+**/out-tsc
+**/coverage
+**/.sass-cache
+
+# Tests and docs (not needed in production images)
+**/tests
+**/docs
+**/*.spec.ts
+**/*.md
+!**/docker/**/*.md
+
+# IDE and editor
+**/.idea
+**/.vscode
+**/.history
+
+# Alternate / template frontend apps (production build uses sp-agents-web)
+sp_agents_FE/fuse
+sp_agents_FE/sp_agents_web
+
+# Local tooling
+**/.claude
+
+# System files
+**/.DS_Store
+**/Thumbs.db
