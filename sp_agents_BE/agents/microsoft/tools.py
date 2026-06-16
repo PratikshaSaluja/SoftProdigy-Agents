@@ -1,5 +1,5 @@
-"""Microsoft Office agent tools — OneDrive search + Word read + Excel read/write via Graph API."""
 import io
+import base64
 import logging
 import httpx
 from langchain_core.tools import tool
@@ -43,6 +43,12 @@ def _truncate_text(text: str) -> tuple[str, bool]:
     return text[:MAX_EXTRACTED_CHARS], True
 
 
+def _encode_sharepoint_link(url: str) -> str:
+    """Encode a SharePoint sharing URL to the format required by MS Graph API."""
+    encoded_b64 = base64.b64encode(url.encode("utf-8")).decode("utf-8")
+    return "u!" + encoded_b64.rstrip("=").replace("/", "_").replace("+", "-")
+
+
 def make_tools(microsoft_access_token: str) -> list:
     """Create Microsoft Graph API tools bound to the user's Microsoft OAuth access token."""
     _headers = {"Authorization": f"Bearer {microsoft_access_token}"}
@@ -78,6 +84,38 @@ def make_tools(microsoft_access_token: str) -> list:
             for f in files
             if "file" in f
         )
+
+    @tool
+    async def resolve_sharepoint_link(url: str) -> str:
+        """Resolve a raw SharePoint or OneDrive sharing link into a Microsoft drive item ID.
+        
+        Use this when the user pastes a raw web link to a document. Pass the returned ID to get_word_document or Excel tools.
+        """
+        link = (url or "").strip()
+        if not link:
+            return "Provide a valid SharePoint or OneDrive sharing link."
+            
+        encoded_url = _encode_sharepoint_link(link)
+        try:
+            api_url = f"https://graph.microsoft.com/v1.0/shares/{encoded_url}/driveItem"
+            logger.info("microsoft resolve_sharepoint_link request: %s", api_url)
+            async with httpx.AsyncClient() as client:
+                resp = await client.get(
+                    api_url,
+                    headers=_headers,
+                    timeout=15,
+                )
+                resp.raise_for_status()
+                data = resp.json()
+        except httpx.HTTPStatusError as exc:
+            return _microsoft_error_message(exc, resource="SharePoint link")
+            
+        item_id = data.get("id")
+        name = data.get("name", "Unknown")
+        if not item_id:
+            return "Could not extract an item ID from this link."
+            
+        return f"Successfully resolved link. Name: {name}, Item ID: {item_id}"
 
     @tool
     async def get_word_document(item_id: str) -> str:
@@ -220,6 +258,7 @@ def make_tools(microsoft_access_token: str) -> list:
 
     return [
         search_drive_items,
+        resolve_sharepoint_link,
         get_word_document,
         get_excel_workbook_info,
         read_excel_range,
