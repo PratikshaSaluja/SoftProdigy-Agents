@@ -1,0 +1,838 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Atlas OS — System Architecture</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  background: #07090f;
+  color: #c8d8f0;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  line-height: 1.5;
+}
+
+.page {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 60px 48px 80px;
+}
+
+/* ── HEADER ── */
+.header {
+  text-align: center;
+  margin-bottom: 72px;
+}
+.header-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  background: #0d1525;
+  border: 1px solid #1e3560;
+  border-radius: 40px;
+  padding: 6px 20px 6px 14px;
+  margin-bottom: 28px;
+}
+.header-badge-dot {
+  width: 8px; height: 8px;
+  border-radius: 50%;
+  background: #3b82f6;
+  box-shadow: 0 0 12px #3b82f6aa;
+  animation: pulse 2s ease-in-out infinite;
+}
+@keyframes pulse {
+  0%, 100% { opacity: 1; box-shadow: 0 0 12px #3b82f6aa; }
+  50% { opacity: 0.7; box-shadow: 0 0 20px #3b82f6cc; }
+}
+.header-badge-text {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: #4a80c8;
+}
+.header h1 {
+  font-size: 42px;
+  font-weight: 800;
+  color: #fff;
+  letter-spacing: -2px;
+  line-height: 1;
+  margin-bottom: 8px;
+}
+.header h1 span { color: #3b82f6; }
+.header-sub {
+  font-size: 13px;
+  color: #2d4060;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  margin-bottom: 20px;
+}
+.header-desc {
+  font-size: 15px;
+  color: #5a7090;
+  max-width: 580px;
+  margin: 0 auto;
+  line-height: 1.7;
+}
+
+/* ── DIVIDER ── */
+.divider {
+  height: 1px;
+  background: linear-gradient(to right, transparent, #12202f 20%, #12202f 80%, transparent);
+  margin: 56px 0;
+}
+
+/* ── SECTION LABEL ── */
+.section-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 3.5px;
+  text-transform: uppercase;
+  color: #2d4a6b;
+  margin-bottom: 28px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.section-label::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: #0e1a2a;
+}
+
+/* ── THREE LAYERS ── */
+.layers {
+  display: grid;
+  grid-template-columns: 1fr 56px 1fr 56px 1fr;
+  align-items: center;
+  gap: 0;
+}
+.layer-connector {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.layer-box {
+  border-radius: 14px;
+  border: 1px solid;
+  padding: 28px;
+  height: 100%;
+}
+.layer-title {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 2.5px;
+  text-transform: uppercase;
+  margin-bottom: 20px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.layer-title-icon { font-size: 14px; }
+.layer-items { display: flex; flex-direction: column; gap: 10px; }
+.layer-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: #7a90b0;
+}
+.layer-dot { width: 5px; height: 5px; border-radius: 50%; flex-shrink: 0; }
+
+/* layer themes */
+.layer-staff { background: #0b1320; border-color: #152840; }
+.layer-staff .layer-title { color: #4a90d9; border-color: #152840; }
+.layer-staff .layer-dot { background: #2563eb; }
+
+.layer-engine { background: #0e0b1e; border-color: #221650; }
+.layer-engine .layer-title { color: #8b5cf6; border-color: #221650; }
+.layer-engine .layer-dot { background: #7c3aed; }
+
+.layer-data { background: #081512; border-color: #123025; }
+.layer-data .layer-title { color: #34d399; border-color: #123025; }
+.layer-data .layer-dot { background: #10b981; }
+
+/* ── FLOW PATH ── */
+.flow-path {
+  display: flex;
+  align-items: center;
+  gap: 0;
+}
+.flow-step { flex: 1; }
+.flow-box {
+  border-radius: 11px;
+  border: 1px solid;
+  padding: 20px 16px 16px;
+  text-align: center;
+  position: relative;
+}
+.step-num {
+  position: absolute;
+  top: -11px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 22px; height: 22px;
+  border-radius: 50%;
+  font-size: 10px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid;
+}
+.flow-box-title { font-size: 12px; font-weight: 600; margin-bottom: 5px; margin-top: 2px; }
+.flow-box-sub { font-size: 10.5px; line-height: 1.5; color: #3a5070; }
+.flow-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 36px;
+}
+
+/* write path */
+.path-write .flow-box { background: #0b1320; border-color: #152840; }
+.path-write .flow-box-title { color: #60a5fa; }
+.path-write .step-num { background: #0d1e38; border-color: #1e3f70; color: #60a5fa; }
+
+/* read path */
+.path-read .flow-box { background: #0d0a1e; border-color: #1e1440; }
+.path-read .flow-box-title { color: #a78bfa; }
+.path-read .step-num { background: #130d2a; border-color: #2a1860; color: #a78bfa; }
+
+/* ── DATA STRUCTURE ── */
+.structure-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+
+.tree-card {
+  background: #07090f;
+  border: 1px solid #0e1a2a;
+  border-radius: 14px;
+  padding: 28px;
+  font-family: 'SF Mono', 'Fira Code', 'Cascadia Code', monospace;
+  font-size: 12px;
+  line-height: 2;
+}
+.t-root { color: #60a5fa; font-weight: 700; font-size: 13px; }
+.t-pipe { color: #1a2d45; }
+.t-branch { color: #1a2d45; }
+.t-key { color: #34d399; }
+.t-val { color: #f59e0b; }
+.t-leaf { color: #5a7090; }
+.t-comment { color: #1e3050; font-style: italic; }
+.t-new { color: #fbbf24; font-size: 10px; background: #1f1200; border: 1px solid #3d2200; padding: 1px 5px; border-radius: 4px; vertical-align: middle; margin-left: 4px; }
+
+.isolation-card {
+  background: #060e09;
+  border: 1px solid #0e2515;
+  border-radius: 14px;
+  padding: 28px;
+}
+.isolation-heading {
+  font-size: 13px;
+  font-weight: 700;
+  color: #4ade80;
+  margin-bottom: 24px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.iso-rule {
+  display: flex;
+  gap: 14px;
+  margin-bottom: 18px;
+  align-items: flex-start;
+}
+.iso-icon { font-size: 16px; flex-shrink: 0; margin-top: 1px; }
+.iso-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  color: #2d6040;
+  margin-bottom: 3px;
+}
+.iso-text { font-size: 12.5px; color: #4a7060; line-height: 1.6; }
+.iso-code {
+  color: #4ade80;
+  background: #071510;
+  border: 1px solid #0e2a1a;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-family: monospace;
+  font-size: 11px;
+}
+
+/* ── STORAGE ── */
+.storage-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.storage-card {
+  border-radius: 14px;
+  border: 1px solid;
+  padding: 28px;
+}
+.storage-card.fs { background: #090f1e; border-color: #12244a; }
+.storage-card.pc { background: #0c081e; border-color: #1e1248; }
+.storage-header { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 20px; }
+.storage-name { font-size: 18px; font-weight: 700; }
+.storage-card.fs .storage-name { color: #60a5fa; }
+.storage-card.pc .storage-name { color: #a78bfa; }
+.storage-role {
+  font-size: 10px; font-weight: 600; letter-spacing: 1.5px;
+  text-transform: uppercase; padding: 4px 10px; border-radius: 6px; margin-top: 4px;
+}
+.storage-card.fs .storage-role { color: #3b82f6; background: #0d1e38; border: 1px solid #152840; }
+.storage-card.pc .storage-role { color: #8b5cf6; background: #130d2a; border: 1px solid #1e1448; }
+.storage-items { display: flex; flex-direction: column; gap: 12px; }
+.storage-item { display: flex; gap: 12px; font-size: 12.5px; color: #5a7090; line-height: 1.5; }
+.storage-item-icon { flex-shrink: 0; font-size: 14px; margin-top: 1px; }
+
+/* ── AGENTS ── */
+.agents-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(165px, 1fr));
+  gap: 12px;
+}
+.agent-card {
+  border-radius: 11px;
+  border: 1px solid;
+  padding: 16px;
+}
+.agent-card.live { background: #060e09; border-color: #0e2515; }
+.agent-card.next { background: #100c04; border-color: #2a1e06; }
+.agent-card.planned { background: #080a12; border-color: #101828; }
+
+.agent-status {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 9.5px; font-weight: 700; letter-spacing: 1.5px;
+  text-transform: uppercase; margin-bottom: 10px;
+}
+.status-pip { width: 5px; height: 5px; border-radius: 50%; }
+.agent-card.live .agent-status { color: #22c55e; }
+.agent-card.live .status-pip { background: #16a34a; box-shadow: 0 0 6px #16a34a; }
+.agent-card.next .agent-status { color: #f59e0b; }
+.agent-card.next .status-pip { background: #d97706; box-shadow: 0 0 6px #d97706; }
+.agent-card.planned .agent-status { color: #2d4060; }
+.agent-card.planned .status-pip { background: #1e3050; }
+
+.agent-name { font-size: 13px; font-weight: 600; line-height: 1.3; margin-bottom: 4px; }
+.agent-card.live .agent-name { color: #86efac; }
+.agent-card.next .agent-name { color: #fcd34d; }
+.agent-card.planned .agent-name { color: #3a5070; }
+.agent-desc { font-size: 11px; line-height: 1.4; }
+.agent-card.live .agent-desc { color: #1a5030; }
+.agent-card.next .agent-desc { color: #6b4a10; }
+.agent-card.planned .agent-desc { color: #1e3050; }
+
+/* ── FOOTER ── */
+.footer {
+  margin-top: 72px;
+  padding-top: 28px;
+  border-top: 1px solid #0a1220;
+  text-align: center;
+  font-size: 12px;
+  color: #1a2a3a;
+  line-height: 1.8;
+}
+.footer strong { color: #2d4a6b; }
+
+/* ── PRINCIPLE BOX ── */
+.principle-box {
+  background: #080c14;
+  border: 1px solid #0e1e32;
+  border-left: 3px solid #3b82f6;
+  border-radius: 0 12px 12px 0;
+  padding: 20px 24px;
+  margin-top: 24px;
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+.principle-icon { font-size: 20px; flex-shrink: 0; }
+.principle-title { font-size: 12px; font-weight: 700; color: #3b82f6; margin-bottom: 4px; letter-spacing: 0.5px; }
+.principle-text { font-size: 13px; color: #4a6080; line-height: 1.6; }
+.principle-text strong { color: #7a9ab8; }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <!-- ── HEADER ── -->
+  <div class="header">
+    <div class="header-badge">
+      <div class="header-badge-dot"></div>
+      <span class="header-badge-text">Top Shelf Logic</span>
+    </div>
+    <h1>Atlas <span>OS</span></h1>
+    <div class="header-sub">System Architecture — April 2026</div>
+    <div class="header-desc">
+      Client-first intelligence platform. Every agent reads from and writes to a shared memory layer.
+      No isolated silos. No stacked prompts. The client is the intelligence layer.
+    </div>
+  </div>
+
+  <!-- ── SECTION 1: LAYERS ── -->
+  <div class="section-label">01 &nbsp; System Layers</div>
+  <div class="layers">
+
+    <div class="layer-box layer-staff">
+      <div class="layer-title">
+        <span class="layer-title-icon">👤</span> TSL Staff
+      </div>
+      <div class="layer-items">
+        <div class="layer-item"><div class="layer-dot"></div>Chat Interface</div>
+        <div class="layer-item"><div class="layer-dot"></div>Voice Input</div>
+        <div class="layer-item"><div class="layer-dot"></div>Agent Selector</div>
+        <div class="layer-item"><div class="layer-dot"></div>Conversation History</div>
+        <div class="layer-item"><div class="layer-dot"></div>C-Level Dashboard</div>
+      </div>
+    </div>
+
+    <div class="layer-connector">
+      <svg width="32" height="32" fill="none" viewBox="0 0 32 32">
+        <path d="M6 16h16M16 10l6 6-6 6" stroke="#1e3560" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </div>
+
+    <div class="layer-box layer-engine">
+      <div class="layer-title">
+        <span class="layer-title-icon">⚙️</span> Atlas OS Engine
+      </div>
+      <div class="layer-items">
+        <div class="layer-item"><div class="layer-dot"></div>Angular 21 Frontend</div>
+        <div class="layer-item"><div class="layer-dot"></div>FastAPI Backend</div>
+        <div class="layer-item"><div class="layer-dot"></div>Firebase Auth</div>
+        <div class="layer-item"><div class="layer-dot"></div>Agent Registry</div>
+        <div class="layer-item"><div class="layer-dot"></div>Context Assembler</div>
+        <div class="layer-item"><div class="layer-dot"></div>Memory Writer</div>
+        <div class="layer-item"><div class="layer-dot"></div>Claude (Anthropic)</div>
+      </div>
+    </div>
+
+    <div class="layer-connector">
+      <svg width="32" height="32" fill="none" viewBox="0 0 32 32">
+        <path d="M6 16h16M16 10l6 6-6 6" stroke="#2d1f5e" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </div>
+
+    <div class="layer-box layer-data">
+      <div class="layer-title">
+        <span class="layer-title-icon">🗄️</span> Data Layer
+      </div>
+      <div class="layer-items">
+        <div class="layer-item"><div class="layer-dot"></div>Firestore — Source of Truth</div>
+        <div class="layer-item"><div class="layer-dot"></div>Pinecone — Semantic Search</div>
+        <div class="layer-item"><div class="layer-dot"></div>OpenAI Embeddings</div>
+        <div class="layer-item"><div class="layer-dot"></div>Client Profiles</div>
+        <div class="layer-item"><div class="layer-dot"></div>Shared Memory Store</div>
+        <div class="layer-item"><div class="layer-dot"></div>Integration Configs</div>
+      </div>
+    </div>
+
+  </div>
+
+  <div class="principle-box">
+    <div class="principle-icon">💡</div>
+    <div>
+      <div class="principle-title">Core Principle — Client-First, Not Agent-First</div>
+      <div class="principle-text">
+        In an agent-first design, each agent owns its own private history — the SEO agent knows SEO, the content agent knows content, and they never share. The result is isolated silos.
+        In Atlas OS, <strong>the client is the center</strong>. Every agent reads from and writes to the same client memory collection.
+        Each agent makes every other agent smarter over time.
+      </div>
+    </div>
+  </div>
+
+  <div class="divider"></div>
+
+  <!-- ── SECTION 2: WRITE PATH ── -->
+  <div class="section-label">02 &nbsp; Write Path — How Memories Are Created</div>
+  <div class="flow-path path-write">
+
+    <div class="flow-step">
+      <div class="flow-box">
+        <div class="step-num">1</div>
+        <div class="flow-box-title">Agent Runs</div>
+        <div class="flow-box-sub">SEO, Asana, SEM Rush, etc. produces an insight for a client</div>
+      </div>
+    </div>
+    <div class="flow-arrow">
+      <svg width="36" height="20" fill="none" viewBox="0 0 36 20">
+        <path d="M2 10h26M22 4l6 6-6 6" stroke="#1e3560" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </div>
+
+    <div class="flow-step">
+      <div class="flow-box">
+        <div class="step-num">2</div>
+        <div class="flow-box-title">Firestore Write</div>
+        <div class="flow-box-sub">Memory saved with client_id, agent_id, type, tags, content</div>
+      </div>
+    </div>
+    <div class="flow-arrow">
+      <svg width="36" height="20" fill="none" viewBox="0 0 36 20">
+        <path d="M2 10h26M22 4l6 6-6 6" stroke="#1e3560" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </div>
+
+    <div class="flow-step">
+      <div class="flow-box">
+        <div class="step-num">3</div>
+        <div class="flow-box-title">Cloud Function</div>
+        <div class="flow-box-sub">Automatically triggered on every new memory document write</div>
+      </div>
+    </div>
+    <div class="flow-arrow">
+      <svg width="36" height="20" fill="none" viewBox="0 0 36 20">
+        <path d="M2 10h26M22 4l6 6-6 6" stroke="#1e3560" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </div>
+
+    <div class="flow-step">
+      <div class="flow-box">
+        <div class="step-num">4</div>
+        <div class="flow-box-title">OpenAI Embed</div>
+        <div class="flow-box-sub">text-embedding-3-small converts memory content into a vector</div>
+      </div>
+    </div>
+    <div class="flow-arrow">
+      <svg width="36" height="20" fill="none" viewBox="0 0 36 20">
+        <path d="M2 10h26M22 4l6 6-6 6" stroke="#1e3560" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </div>
+
+    <div class="flow-step">
+      <div class="flow-box">
+        <div class="step-num">5</div>
+        <div class="flow-box-title">Pinecone Upsert</div>
+        <div class="flow-box-sub">Vector stored with metadata + pointer back to Firestore document ID</div>
+      </div>
+    </div>
+
+  </div>
+
+  <div class="divider"></div>
+
+  <!-- ── SECTION 3: READ PATH ── -->
+  <div class="section-label">03 &nbsp; Read Path — How Agents Get Context</div>
+  <div class="flow-path path-read">
+
+    <div class="flow-step">
+      <div class="flow-box">
+        <div class="step-num">1</div>
+        <div class="flow-box-title">User Question</div>
+        <div class="flow-box-sub">"Tell me Goldwater-Thompson's story" or "who's at risk of churning?"</div>
+      </div>
+    </div>
+    <div class="flow-arrow">
+      <svg width="36" height="20" fill="none" viewBox="0 0 36 20">
+        <path d="M2 10h26M22 4l6 6-6 6" stroke="#2d1f5e" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </div>
+
+    <div class="flow-step">
+      <div class="flow-box">
+        <div class="step-num">2</div>
+        <div class="flow-box-title">Embed Question</div>
+        <div class="flow-box-sub">Same OpenAI model converts the question to a vector</div>
+      </div>
+    </div>
+    <div class="flow-arrow">
+      <svg width="36" height="20" fill="none" viewBox="0 0 36 20">
+        <path d="M2 10h26M22 4l6 6-6 6" stroke="#2d1f5e" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </div>
+
+    <div class="flow-step">
+      <div class="flow-box">
+        <div class="step-num">3</div>
+        <div class="flow-box-title">Pinecone Search</div>
+        <div class="flow-box-sub">Filtered by client_id — returns top K most semantically relevant memory IDs</div>
+      </div>
+    </div>
+    <div class="flow-arrow">
+      <svg width="36" height="20" fill="none" viewBox="0 0 36 20">
+        <path d="M2 10h26M22 4l6 6-6 6" stroke="#2d1f5e" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </div>
+
+    <div class="flow-step">
+      <div class="flow-box">
+        <div class="step-num">4</div>
+        <div class="flow-box-title">Firestore Fetch</div>
+        <div class="flow-box-sub">Full memory documents retrieved from Firestore by ID</div>
+      </div>
+    </div>
+    <div class="flow-arrow">
+      <svg width="36" height="20" fill="none" viewBox="0 0 36 20">
+        <path d="M2 10h26M22 4l6 6-6 6" stroke="#2d1f5e" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </div>
+
+    <div class="flow-step">
+      <div class="flow-box">
+        <div class="step-num">5</div>
+        <div class="flow-box-title">Context Inject</div>
+        <div class="flow-box-sub">Client profile + relevant memories assembled and given to agent</div>
+      </div>
+    </div>
+    <div class="flow-arrow">
+      <svg width="36" height="20" fill="none" viewBox="0 0 36 20">
+        <path d="M2 10h26M22 4l6 6-6 6" stroke="#2d1f5e" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </div>
+
+    <div class="flow-step">
+      <div class="flow-box">
+        <div class="step-num">6</div>
+        <div class="flow-box-title">Agent Responds</div>
+        <div class="flow-box-sub">Claude runs with full client context — not from scratch, every time</div>
+      </div>
+    </div>
+
+  </div>
+
+  <div class="divider"></div>
+
+  <!-- ── SECTION 4: DATA STRUCTURE ── -->
+  <div class="section-label">04 &nbsp; Client Data Structure &amp; Isolation</div>
+  <div class="structure-grid">
+
+    <div class="tree-card">
+      <div><span class="t-root">Firestore Database</span></div>
+      <div><span class="t-pipe">│</span></div>
+      <div><span class="t-pipe">├── </span><span class="t-key">clients/</span><span class="t-val">{client_id}</span></div>
+      <div><span class="t-pipe">│   ├── </span><span class="t-leaf">name, industry, status</span></div>
+      <div><span class="t-pipe">│   ├── </span><span class="t-leaf">account_manager, contract_value</span></div>
+      <div><span class="t-pipe">│   ├── </span><span class="t-leaf">authorized_users: [uid, ...]</span></div>
+      <div><span class="t-pipe">│   ├── </span><span class="t-key">integrations: </span><span class="t-val">{</span></div>
+      <div><span class="t-pipe">│   │   ├── </span><span class="t-leaf">asana_project_id</span></div>
+      <div><span class="t-pipe">│   │   ├── </span><span class="t-leaf">google_ads_customer_id</span></div>
+      <div><span class="t-pipe">│   │   ├── </span><span class="t-leaf">semrush_project_id</span></div>
+      <div><span class="t-pipe">│   │   ├── </span><span class="t-leaf">callrail_account_id</span></div>
+      <div><span class="t-pipe">│   │   └── </span><span class="t-leaf">gbp_location_id</span></div>
+      <div><span class="t-pipe">│   └── </span><span class="t-key">memories/</span><span class="t-val">{memory_id}</span></div>
+      <div><span class="t-pipe">│       ├── </span><span class="t-leaf">type: <span class="t-val">"insight"</span> | <span class="t-val">"kpi_snapshot"</span></span></div>
+      <div><span class="t-pipe">│       ├── </span><span class="t-leaf">content <span class="t-comment"> ← the intelligence</span></span></div>
+      <div><span class="t-pipe">│       ├── </span><span class="t-leaf">agent_id: <span class="t-val">"seo_brief"</span></span></div>
+      <div><span class="t-pipe">│       ├── </span><span class="t-leaf">tags: <span class="t-val">["rankings", "Q1-2026"]</span></span></div>
+      <div><span class="t-pipe">│       └── </span><span class="t-leaf">created_at</span></div>
+      <div><span class="t-pipe">│</span></div>
+      <div><span class="t-pipe">├── </span><span class="t-key">conversations/</span><span class="t-val">{id}</span></div>
+      <div><span class="t-pipe">│   ├── </span><span class="t-leaf">user_id <span class="t-comment"> ← TSL staff member</span></span></div>
+      <div><span class="t-pipe">│   ├── </span><span class="t-leaf">client_id <span class="t-new">NEW</span></span></div>
+      <div><span class="t-pipe">│   └── </span><span class="t-leaf">agent_id</span></div>
+      <div><span class="t-pipe">│</span></div>
+      <div><span class="t-pipe">└── </span><span class="t-key">agents/</span><span class="t-val">{id}</span></div>
+      <div><span class="t-pipe">    └── </span><span class="t-leaf">catalog + LLM config per agent</span></div>
+    </div>
+
+    <div class="isolation-card">
+      <div class="isolation-heading">🔒 &nbsp; Client Isolation Guarantees</div>
+
+      <div class="iso-rule">
+        <div class="iso-icon">⬡</div>
+        <div>
+          <div class="iso-label">Database Level</div>
+          <div class="iso-text">Every memory, conversation, and record is tagged with <span class="iso-code">client_id</span> at creation. Every query is always filtered by it — no exceptions.</div>
+        </div>
+      </div>
+
+      <div class="iso-rule">
+        <div class="iso-icon">⬡</div>
+        <div>
+          <div class="iso-label">Firestore Security Rules</div>
+          <div class="iso-text">A user's UID must appear in <span class="iso-code">authorized_users[]</span> before any read or write is permitted at the database level.</div>
+        </div>
+      </div>
+
+      <div class="iso-rule">
+        <div class="iso-icon">⬡</div>
+        <div>
+          <div class="iso-label">API Level</div>
+          <div class="iso-text"><span class="iso-code">ClientRepo.assert_access(user_id, client_id)</span> is called before every agent run. Unauthorized access returns HTTP 403 before any data is touched.</div>
+        </div>
+      </div>
+
+      <div class="iso-rule">
+        <div class="iso-icon">⬡</div>
+        <div>
+          <div class="iso-label">Pinecone Filter</div>
+          <div class="iso-text">Every vector search includes <span class="iso-code">filter: &#123; client_id &#125;</span>. Cross-client semantic search is architecturally impossible.</div>
+        </div>
+      </div>
+
+      <div class="iso-rule" style="margin-bottom: 0;">
+        <div class="iso-icon">⬡</div>
+        <div>
+          <div class="iso-label">Scales to 50+ Clients</div>
+          <div class="iso-text">Adding a client = adding one document. No schema changes. No migrations. Zero operational impact on existing clients.</div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <div class="divider"></div>
+
+  <!-- ── SECTION 5: STORAGE ── -->
+  <div class="section-label">05 &nbsp; Storage Design</div>
+  <div class="storage-grid">
+
+    <div class="storage-card fs">
+      <div class="storage-header">
+        <div>
+          <div class="storage-name">Firestore</div>
+        </div>
+        <div class="storage-role">Source of Truth</div>
+      </div>
+      <div class="storage-items">
+        <div class="storage-item"><span class="storage-item-icon">📁</span><span>Client profiles, integration configs, and access control</span></div>
+        <div class="storage-item"><span class="storage-item-icon">🧠</span><span>All client memories — full text, metadata, timestamps, agent attribution</span></div>
+        <div class="storage-item"><span class="storage-item-icon">💬</span><span>Conversation history and full message threads</span></div>
+        <div class="storage-item"><span class="storage-item-icon">🤖</span><span>Agent catalog and per-agent LLM model configuration</span></div>
+        <div class="storage-item"><span class="storage-item-icon">✅</span><span>Already in use — cloud-hosted, persists across all restarts, no new ops overhead</span></div>
+      </div>
+    </div>
+
+    <div class="storage-card pc">
+      <div class="storage-header">
+        <div>
+          <div class="storage-name">Pinecone</div>
+        </div>
+        <div class="storage-role">Semantic Search Layer</div>
+      </div>
+      <div class="storage-items">
+        <div class="storage-item"><span class="storage-item-icon">🔍</span><span>OpenAI text-embedding-3-small vectors for every memory written</span></div>
+        <div class="storage-item"><span class="storage-item-icon">🏷️</span><span>Metadata per vector: client_id, agent_id, memory_type, created_at</span></div>
+        <div class="storage-item"><span class="storage-item-icon">🔗</span><span>Stores a pointer to Firestore ID only — not full content (Firestore is the record)</span></div>
+        <div class="storage-item"><span class="storage-item-icon">🔒</span><span>Filtered by client_id on every query — no cross-client leakage possible</span></div>
+        <div class="storage-item"><span class="storage-item-icon">⚡</span><span>Enables: "which clients are at risk?" — by meaning, not keyword or tag</span></div>
+      </div>
+    </div>
+
+  </div>
+
+  <div class="divider"></div>
+
+  <!-- ── SECTION 6: AGENTS ── -->
+  <div class="section-label">06 &nbsp; Agent Catalog</div>
+  <div class="agents-grid">
+
+    <div class="agent-card live">
+      <div class="agent-status"><div class="status-pip"></div>Live</div>
+      <div class="agent-name">SEO Brief</div>
+      <div class="agent-desc">SEO analysis & content brief generation</div>
+    </div>
+    <div class="agent-card live">
+      <div class="agent-status"><div class="status-pip"></div>Live</div>
+      <div class="agent-name">Google Sheets</div>
+      <div class="agent-desc">Read, compare & analyze spreadsheets</div>
+    </div>
+    <div class="agent-card live">
+      <div class="agent-status"><div class="status-pip"></div>Live</div>
+      <div class="agent-name">Asana</div>
+      <div class="agent-desc">Task completion, % past due, response rates</div>
+    </div>
+    <div class="agent-card live">
+      <div class="agent-status"><div class="status-pip"></div>Live</div>
+      <div class="agent-name">Voice</div>
+      <div class="agent-desc">Speak to any agent, ask questions naturally</div>
+    </div>
+
+    <div class="agent-card next">
+      <div class="agent-status"><div class="status-pip"></div>Next Up</div>
+      <div class="agent-name">Client Memory Layer</div>
+      <div class="agent-desc">Foundation: Firestore + Pinecone data model</div>
+    </div>
+    <div class="agent-card next">
+      <div class="agent-status"><div class="status-pip"></div>Next Up</div>
+      <div class="agent-name">Storyteller</div>
+      <div class="agent-desc">Narrates each client's full history from shared memory</div>
+    </div>
+
+    <div class="agent-card planned">
+      <div class="agent-status"><div class="status-pip"></div>Planned</div>
+      <div class="agent-name">SEM Rush</div>
+      <div class="agent-desc">6 agents: rankings, keywords, backlinks, audit</div>
+    </div>
+    <div class="agent-card planned">
+      <div class="agent-status"><div class="status-pip"></div>Planned</div>
+      <div class="agent-name">Google Ads</div>
+      <div class="agent-desc">Campaign performance & spend analysis</div>
+    </div>
+    <div class="agent-card planned">
+      <div class="agent-status"><div class="status-pip"></div>Planned</div>
+      <div class="agent-name">Search Console</div>
+      <div class="agent-desc">Rankings, impressions, CTR drops</div>
+    </div>
+    <div class="agent-card planned">
+      <div class="agent-status"><div class="status-pip"></div>Planned</div>
+      <div class="agent-name">Google Business</div>
+      <div class="agent-desc">Reviews, Q&A, GBP post scheduling</div>
+    </div>
+    <div class="agent-card planned">
+      <div class="agent-status"><div class="status-pip"></div>Planned</div>
+      <div class="agent-name">Map Scraper</div>
+      <div class="agent-desc">GBP scraping + competitor review analysis</div>
+    </div>
+    <div class="agent-card planned">
+      <div class="agent-status"><div class="status-pip"></div>Planned</div>
+      <div class="agent-name">CallRail</div>
+      <div class="agent-desc">Call summaries & lead categorization</div>
+    </div>
+    <div class="agent-card planned">
+      <div class="agent-status"><div class="status-pip"></div>Planned</div>
+      <div class="agent-name">LSA / PPC</div>
+      <div class="agent-desc">Ad performance summaries & insights</div>
+    </div>
+    <div class="agent-card planned">
+      <div class="agent-status"><div class="status-pip"></div>Planned</div>
+      <div class="agent-name">Facebook / Social</div>
+      <div class="agent-desc">Engagement insights & post ideas</div>
+    </div>
+    <div class="agent-card planned">
+      <div class="agent-status"><div class="status-pip"></div>Planned</div>
+      <div class="agent-name">Canva / Design</div>
+      <div class="agent-desc">Generate designs, social posts, content calendar</div>
+    </div>
+    <div class="agent-card planned">
+      <div class="agent-status"><div class="status-pip"></div>Planned</div>
+      <div class="agent-name">Slack Intelligence</div>
+      <div class="agent-desc">Flag repeated questions, surface bottlenecks</div>
+    </div>
+    <div class="agent-card planned">
+      <div class="agent-status"><div class="status-pip"></div>Planned</div>
+      <div class="agent-name">LinkedIn Scraper</div>
+      <div class="agent-desc">List building & outreach research</div>
+    </div>
+    <div class="agent-card planned">
+      <div class="agent-status"><div class="status-pip"></div>Planned</div>
+      <div class="agent-name">Contracts</div>
+      <div class="agent-desc">Templates, signing, auto-onboarding trigger</div>
+    </div>
+    <div class="agent-card planned">
+      <div class="agent-status"><div class="status-pip"></div>Planned</div>
+      <div class="agent-name">Calendar Analysis</div>
+      <div class="agent-desc">Revenue attribution & staffing insights</div>
+    </div>
+    <div class="agent-card planned">
+      <div class="agent-status"><div class="status-pip"></div>Planned</div>
+      <div class="agent-name">C-Level Reports</div>
+      <div class="agent-desc">Weekly/monthly executive digests across all data</div>
+    </div>
+
+  </div>
+
+  <!-- ── FOOTER ── -->
+  <div class="footer">
+    <strong>Atlas OS</strong> — Top Shelf Logic &nbsp;·&nbsp; System Architecture v1.0 &nbsp;·&nbsp; April 2026<br>
+    All agents read from and write to the same client memory. The client is the intelligence layer.
+  </div>
+
+</div>
+</body>
+</html>

@@ -1,0 +1,77 @@
+services:
+  db:
+    image: postgres:16-alpine
+    ports:
+      - "5433:5432"
+    environment:
+      POSTGRES_USER: sp_agents
+      POSTGRES_PASSWORD: sp_agents
+      POSTGRES_DB: sp_agents
+    volumes:
+      - sp_agents_pg_data:/var/lib/postgresql/data
+      - ./sp_agents_BE/docker/postgres/init-keycloak-db.sql:/docker-entrypoint-initdb.d/01-keycloak-db.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sp_agents -d sp_agents"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    command: start-dev --import-realm
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://db:5432/keycloak
+      KC_DB_USERNAME: sp_agents
+      KC_DB_PASSWORD: sp_agents
+      KEYCLOAK_ADMIN: admin
+      KEYCLOAK_ADMIN_PASSWORD: admin
+      KC_HOSTNAME: localhost
+      KC_HOSTNAME_PORT: 8080
+      KC_HOSTNAME_STRICT: "false"
+      KC_HTTP_ENABLED: "true"
+    volumes:
+      - ./sp_agents_BE/docker/keycloak/realm-sp-agents.json:/opt/keycloak/data/import/realm-sp-agents.json
+
+  api:
+    build:
+      context: ./sp_agents_BE
+    depends_on:
+      db:
+        condition: service_healthy
+      keycloak:
+        condition: service_started
+    ports:
+      - "8000:8000"
+    env_file:
+      - path: ./sp_agents_BE/.env
+        required: false
+    environment:
+      DATABASE_URL: postgresql+asyncpg://sp_agents:sp_agents@db:5432/sp_agents
+      KEYCLOAK_URL: http://localhost:8080
+      KEYCLOAK_INTERNAL_URL: http://keycloak:8080
+      KEYCLOAK_REALM: sp_agents
+      KEYCLOAK_CLIENT_ID: sp-agents-web
+      CORS_ORIGINS: http://localhost:3873,http://127.0.0.1:3873
+
+  fe:
+    build:
+      context: ./sp_agents_FE/sp-agents-web
+      args:
+        API_BASE_URL: http://localhost:8000
+        KEYCLOAK_URL: http://localhost:8080
+        KEYCLOAK_REALM: sp_agents
+        KEYCLOAK_CLIENT_ID: sp-agents-web
+    depends_on:
+      - api
+      - keycloak
+    ports:
+      - "3873:80"
+
+volumes:
+  sp_agents_pg_data:
