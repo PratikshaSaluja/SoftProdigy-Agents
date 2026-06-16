@@ -1,0 +1,10 @@
+node_modules
+dist
+.angular
+.git
+.github
+**/*.spec.ts
+.vscode
+.idea
+*.md
+.cache

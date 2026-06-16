@@ -1,0 +1,42 @@
+<div class="flex flex-auto items-center justify-center p-4 sm:p-12">
+  <mat-card class="flex w-full max-w-sm flex-col items-center p-8 sm:p-12">
+    <img
+      class="w-12"
+      src="/images/logo/logo.svg"
+      alt="SP Agents logo"
+    />
+
+    <div class="mt-6 text-xl font-bold tracking-tight">SP Agents</div>
+
+    <div class="mt-4 text-4xl font-extrabold tracking-tight leading-tight">
+      Sign in
+    </div>
+    <div class="mt-1 text-sm text-neutral-500">
+      You will be redirected to sign in with your SP Agents account
+    </div>
+
+    @if (error(); as err) {
+      <div
+        class="mt-6 w-full rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-200"
+        role="alert"
+      >
+        {{ err }}
+      </div>
+    }
+
+    <button
+      mat-stroked-button
+      type="button"
+      class="mt-8 w-full"
+      [disabled]="isLoading()"
+      (click)="signIn()"
+    >
+      @if (isLoading()) {
+        <mat-progress-spinner mode="indeterminate" [diameter]="20" />
+        Redirecting…
+      } @else {
+        Sign in
+      }
+    </button>
+  </mat-card>
+</div>
