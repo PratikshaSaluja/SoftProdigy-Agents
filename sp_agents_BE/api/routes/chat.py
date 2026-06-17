@@ -254,6 +254,7 @@ async def send_message(
         effective_agent_id = await resolve_agent_for_message(
             body.content,
             has_google=has_google_token,
+            has_microsoft=has_microsoft_token,
             has_asana=has_asana_token,
             has_ghl=has_ghl_token,
             has_semrush=has_semrush_key,
