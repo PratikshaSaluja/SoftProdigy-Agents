@@ -57,7 +57,7 @@ def make_tools(microsoft_access_token: str) -> list:
     async def search_drive_items(query: str) -> str:
         """Search the user's Microsoft OneDrive for files matching the query.
         
-        Returns document names, IDs, and MIME types. Use the ID with get_word_document or Excel tools.
+        Returns document names, item IDs, drive IDs, and MIME types. Use the item ID and drive ID with get_word_document or Excel tools.
         """
         q = (query or "").strip()
         if not q:
@@ -80,7 +80,7 @@ def make_tools(microsoft_access_token: str) -> list:
             return f"No OneDrive items found matching '{q}'."
             
         return "\n".join(
-            f"- {f.get('name', 'Unknown')} (id: {f['id']}) [type: {f.get('file', {}).get('mimeType', 'unknown')}]"
+            f"- {f.get('name', 'Unknown')} (item_id: {f['id']}, drive_id: {f.get('parentReference', {}).get('driveId', 'unknown')}) [type: {f.get('file', {}).get('mimeType', 'unknown')}]"
             for f in files
             if "file" in f
         )
@@ -89,7 +89,7 @@ def make_tools(microsoft_access_token: str) -> list:
     async def resolve_sharepoint_link(url: str) -> str:
         """Resolve a raw SharePoint or OneDrive sharing link into a Microsoft drive item ID.
         
-        Use this when the user pastes a raw web link to a document. Pass the returned ID to get_word_document or Excel tools.
+        Use this when the user pastes a raw web link to a document. Pass the returned item ID and drive ID to get_word_document or Excel tools.
         """
         link = (url or "").strip()
         if not link:
@@ -112,16 +112,17 @@ def make_tools(microsoft_access_token: str) -> list:
             
         item_id = data.get("id")
         name = data.get("name", "Unknown")
+        drive_id = data.get("parentReference", {}).get("driveId", "unknown")
         if not item_id:
             return "Could not extract an item ID from this link."
             
-        return f"Successfully resolved link. Name: {name}, Item ID: {item_id}"
+        return f"Successfully resolved link. Name: {name}, Item ID: {item_id}, Drive ID: {drive_id}"
 
     @tool
-    async def get_word_document(item_id: str) -> str:
-        """Download and return the text content of a Microsoft Word document (.docx) by its ID.
+    async def get_word_document(drive_id: str, item_id: str) -> str:
+        """Download and return the text content of a Microsoft Word document (.docx) by its drive ID and item ID.
         
-        Use IDs from search_drive_items. Long documents may be truncated.
+        Use IDs from search_drive_items or resolve_sharepoint_link. Long documents may be truncated.
         """
         if not docx:
             return "ERROR: python-docx library is not installed on the server."
@@ -135,7 +136,7 @@ def make_tools(microsoft_access_token: str) -> list:
             async with httpx.AsyncClient(follow_redirects=True) as client:
                 # 1. Get metadata
                 meta_resp = await client.get(
-                    f"https://graph.microsoft.com/v1.0/me/drive/items/{doc_id}",
+                    f"https://graph.microsoft.com/v1.0/drives/{drive_id}/items/{doc_id}",
                     headers=_headers,
                     timeout=15,
                 )
@@ -144,7 +145,7 @@ def make_tools(microsoft_access_token: str) -> list:
 
                 # 2. Get content
                 resp = await client.get(
-                    f"https://graph.microsoft.com/v1.0/me/drive/items/{doc_id}/content",
+                    f"https://graph.microsoft.com/v1.0/drives/{drive_id}/items/{doc_id}/content",
                     headers=_headers,
                     timeout=30,
                 )
@@ -171,7 +172,7 @@ def make_tools(microsoft_access_token: str) -> list:
         return header + text + note
 
     @tool
-    async def get_excel_workbook_info(item_id: str) -> str:
+    async def get_excel_workbook_info(drive_id: str, item_id: str) -> str:
         """Get metadata for an Excel spreadsheet: title and list of sheet names.
         
         Use this before reading to discover available sheet names.
@@ -181,7 +182,7 @@ def make_tools(microsoft_access_token: str) -> list:
             async with httpx.AsyncClient() as client:
                 # Get meta for name
                 meta_resp = await client.get(
-                    f"https://graph.microsoft.com/v1.0/me/drive/items/{item_id}",
+                    f"https://graph.microsoft.com/v1.0/drives/{drive_id}/items/{item_id}",
                     headers=_headers,
                     timeout=15,
                 )
@@ -190,7 +191,7 @@ def make_tools(microsoft_access_token: str) -> list:
 
                 # Get worksheets
                 ws_resp = await client.get(
-                    f"https://graph.microsoft.com/v1.0/me/drive/items/{item_id}/workbook/worksheets",
+                    f"https://graph.microsoft.com/v1.0/drives/{drive_id}/items/{item_id}/workbook/worksheets",
                     headers=_headers,
                     timeout=15,
                 )
@@ -206,7 +207,7 @@ def make_tools(microsoft_access_token: str) -> list:
         return f"Workbook: {title}\nSheets:\n{sheet_info}"
 
     @tool
-    async def read_excel_range(item_id: str, sheet_name: str, range_address: str) -> str:
+    async def read_excel_range(drive_id: str, item_id: str, sheet_name: str, range_address: str) -> str:
         """Read values from an Excel Sheet using A1 notation (e.g. 'A1:E20').
         
         Returns rows as tab-separated lines. First row is usually the header.
@@ -215,7 +216,7 @@ def make_tools(microsoft_access_token: str) -> list:
             logger.info("microsoft read_excel_range: item_id=%s sheet=%s range=%s", item_id, sheet_name, range_address)
             async with httpx.AsyncClient() as client:
                 resp = await client.get(
-                    f"https://graph.microsoft.com/v1.0/me/drive/items/{item_id}"
+                    f"https://graph.microsoft.com/v1.0/drives/{drive_id}/items/{item_id}"
                     f"/workbook/worksheets/{sheet_name}/range(address='{range_address}')",
                     headers=_headers,
                     timeout=15,
@@ -232,7 +233,7 @@ def make_tools(microsoft_access_token: str) -> list:
 
     @tool
     async def write_excel_range(
-        item_id: str, sheet_name: str, range_address: str, rows: list[list[str]]
+        drive_id: str, item_id: str, sheet_name: str, range_address: str, rows: list[list[str]]
     ) -> str:
         """Write values to an Excel Sheet range using A1 notation.
         
@@ -244,7 +245,7 @@ def make_tools(microsoft_access_token: str) -> list:
             logger.info("microsoft write_excel_range: item_id=%s sheet=%s range=%s", item_id, sheet_name, range_address)
             async with httpx.AsyncClient() as client:
                 resp = await client.patch(
-                    f"https://graph.microsoft.com/v1.0/me/drive/items/{item_id}"
+                    f"https://graph.microsoft.com/v1.0/drives/{drive_id}/items/{item_id}"
                     f"/workbook/worksheets/{sheet_name}/range(address='{range_address}')",
                     headers={**_headers, "Content-Type": "application/json"},
                     json=body,
@@ -256,6 +257,31 @@ def make_tools(microsoft_access_token: str) -> list:
             
         return f"Successfully wrote {len(rows)} rows to {sheet_name}!{range_address}."
 
+    @tool
+    async def create_share_link(drive_id: str, item_id: str) -> str:
+        """Create a public, anonymous sharing link (view only) for a document or image.
+        
+        Use this when you need to provide a public link to a file so that anyone can access it.
+        """
+        try:
+            logger.info("microsoft create_share_link: item_id=%s", item_id)
+            async with httpx.AsyncClient() as client:
+                resp = await client.post(
+                    f"https://graph.microsoft.com/v1.0/drives/{drive_id}/items/{item_id}/createLink",
+                    headers={**_headers, "Content-Type": "application/json"},
+                    json={"type": "view", "scope": "anonymous"},
+                    timeout=15,
+                )
+                resp.raise_for_status()
+                data = resp.json()
+        except httpx.HTTPStatusError as exc:
+            return _microsoft_error_message(exc, resource="Share link creation")
+            
+        link = data.get("link", {}).get("webUrl")
+        if not link:
+            return "Failed to generate a public link."
+        return f"Public Link: {link}"
+
     return [
         search_drive_items,
         resolve_sharepoint_link,
@@ -263,4 +289,5 @@ def make_tools(microsoft_access_token: str) -> list:
         get_excel_workbook_info,
         read_excel_range,
         write_excel_range,
+        create_share_link,
     ]

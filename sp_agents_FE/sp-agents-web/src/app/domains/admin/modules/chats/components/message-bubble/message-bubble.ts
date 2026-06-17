@@ -1,12 +1,13 @@
-import { Component, computed, input, ChangeDetectionStrategy } from '@angular/core';
+import { Component, computed, input, ChangeDetectionStrategy, signal } from '@angular/core';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
+import { MatIconModule } from '@angular/material/icon';
 import { MarkdownComponent } from 'ngx-markdown';
 import type { Message, PendingMessage } from '../../models/message.model';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'message-bubble',
-  imports: [MatProgressSpinnerModule, MarkdownComponent],
+  imports: [MatProgressSpinnerModule, MarkdownComponent, MatIconModule],
   template: `
     <div
       class="flex gap-3 px-4 py-3"
@@ -26,8 +27,17 @@ import type { Message, PendingMessage } from '../../models/message.model';
       <!-- Content bubble -->
       <div class="max-w-[80%]">
         @if (isUser()) {
-          <div class="rounded-2xl rounded-tr-sm bg-indigo-600 px-4 py-2.5 text-sm text-white">
-            {{ textContent() }}
+          <div class="flex flex-col items-end gap-1">
+            <div class="rounded-2xl rounded-tr-sm bg-indigo-600 px-4 py-2.5 text-sm text-white">
+              {{ textContent() }}
+            </div>
+            <button
+              class="flex items-center text-neutral-400 hover:text-neutral-600 transition-colors dark:hover:text-neutral-300 outline-none"
+              (click)="copyText(textContent())"
+              [title]="isCopied() ? 'Copied!' : 'Copy text'"
+            >
+              <mat-icon [svgIcon]="isCopied() ? 'check' : 'copy'" class="!w-3.5 !h-3.5" />
+            </button>
           </div>
         } @else if (isPending()) {
           <div class="rounded-2xl rounded-tl-sm bg-neutral-100 px-4 py-2.5 text-sm dark:bg-neutral-800">
@@ -67,6 +77,7 @@ import type { Message, PendingMessage } from '../../models/message.model';
 })
 export class MessageBubble {
   readonly message = input.required<Message | PendingMessage>();
+  readonly isCopied = signal(false);
 
   readonly isUser = computed(() => this.message().role === 'user');
   readonly isPending = computed(() => {
@@ -101,4 +112,13 @@ export class MessageBubble {
   readonly pendingSteps = computed(() => (this.message() as PendingMessage).steps ?? []);
 
   readonly pendingError = computed(() => (this.message() as PendingMessage).error ?? null);
+
+  copyText(text: string) {
+    navigator.clipboard.writeText(text).then(() => {
+      this.isCopied.set(true);
+      setTimeout(() => {
+        this.isCopied.set(false);
+      }, 2000);
+    });
+  }
 }

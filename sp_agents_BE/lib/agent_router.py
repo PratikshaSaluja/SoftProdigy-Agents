@@ -7,7 +7,7 @@ _log = logging.getLogger(__name__)
 
 # Agents that ``get_runner`` can instantiate (exclude unknown ids from catalog).
 _KNOWN_RUNNERS = frozenset(
-    {"sheets", "google_docs", "asana", "ghl", "semrush", "client_agent", "seo_brief"}
+    {"sheets", "google_docs", "asana", "ghl", "semrush", "client_agent", "seo_brief", "microsoft"}
 )
 
 
@@ -31,6 +31,7 @@ def _heuristic_route(
     user_message: str,
     *,
     has_google: bool,
+    has_microsoft: bool,
     has_asana: bool,
     has_ghl: bool,
     has_semrush: bool,
@@ -50,6 +51,12 @@ def _heuristic_route(
             m,
         ):
             return "sheets"
+    if "microsoft" in allowed and has_microsoft:
+        if re.search(
+            r"\b(sharepoint|onedrive|word doc|excel|spreadsheet|workbook)\b",
+            m,
+        ):
+            return "microsoft"
     if "asana" in allowed and has_asana:
         if re.search(
             r"\b(asana|workspace gid|project gid|section gid|my tasks|assignee)\b",
@@ -91,6 +98,7 @@ def _fallback_agent(
     allowed: set[str],
     *,
     has_google: bool,
+    has_microsoft: bool,
     has_asana: bool,
     has_ghl: bool,
     has_semrush: bool,
@@ -99,6 +107,8 @@ def _fallback_agent(
         return "client_agent"
     if "sheets" in allowed and has_google:
         return "sheets"
+    if "microsoft" in allowed and has_microsoft:
+        return "microsoft"
     if "asana" in allowed and has_asana:
         return "asana"
     if "ghl" in allowed and has_ghl:
@@ -114,6 +124,7 @@ async def _openai_route(
     user_message: str,
     *,
     has_google: bool,
+    has_microsoft: bool,
     has_asana: bool,
     has_ghl: bool,
     has_semrush: bool,
@@ -141,6 +152,8 @@ async def _openai_route(
         f"- User has Google token for Sheets and Google Docs tools: {has_google}. If they need "
         f"Sheets, Docs, or Drive but this is false, pick `client_agent` (or another agent) — NOT "
         f"`sheets` or `google_docs`.\n"
+        f"- User has Microsoft token for OneDrive/SharePoint tools: {has_microsoft}. If they need "
+        f"SharePoint, Word, or Excel but this is false, do NOT pick `microsoft`.\n"
         f"- Asana API configured on server: {has_asana}. If they need Asana but this is false, do NOT pick "
         f"`asana`.\n"
         f"- HighLevel (GHL) Private Integration Token on server: {has_ghl}. If they need GoHighLevel / Lead Connector "
@@ -174,6 +187,8 @@ async def _openai_route(
         raise ValueError(f"router: invalid agent_id {aid!r}")
     if aid in ("sheets", "google_docs") and not has_google:
         raise ValueError("router: google workspace agent without google token")
+    if aid == "microsoft" and not has_microsoft:
+        raise ValueError("router: microsoft agent without microsoft token")
     if aid == "asana" and not has_asana:
         raise ValueError("router: asana without token")
     if aid == "ghl" and not has_ghl:
@@ -187,6 +202,7 @@ async def resolve_agent_for_message(
     user_message: str,
     *,
     has_google: bool,
+    has_microsoft: bool,
     has_asana: bool,
     has_ghl: bool,
     has_semrush: bool,
@@ -204,6 +220,7 @@ async def resolve_agent_for_message(
     quick = _heuristic_route(
         user_message,
         has_google=has_google,
+        has_microsoft=has_microsoft,
         has_asana=has_asana,
         has_ghl=has_ghl,
         has_semrush=has_semrush,
@@ -216,6 +233,7 @@ async def resolve_agent_for_message(
         return await _openai_route(
             user_message,
             has_google=has_google,
+            has_microsoft=has_microsoft,
             has_asana=has_asana,
             has_ghl=has_ghl,
             has_semrush=has_semrush,
@@ -226,6 +244,7 @@ async def resolve_agent_for_message(
         return _fallback_agent(
             allowed,
             has_google=has_google,
+            has_microsoft=has_microsoft,
             has_asana=has_asana,
             has_ghl=has_ghl,
             has_semrush=has_semrush,
