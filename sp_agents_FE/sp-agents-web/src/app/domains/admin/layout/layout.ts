@@ -126,7 +126,7 @@ import { AdminSidebar } from '@/app/domains/admin/layout/ui/sidebar';
 
         <!-- Routed feature: only this region scrolls; header stays in the column above -->
         <div
-          class="flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-hidden"
+          class="flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto"
         >
           <router-outlet />
         </div>

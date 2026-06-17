@@ -256,6 +256,77 @@ def make_tools(microsoft_access_token: str) -> list:
             
         return f"Successfully wrote {len(rows)} rows to {sheet_name}!{range_address}."
 
+    @tool
+    async def list_teams() -> str:
+        """List Microsoft Teams that the current user can access."""
+        try:
+            async with httpx.AsyncClient() as client:
+                resp = await client.get(
+                    "https://graph.microsoft.com/v1.0/me/joinedTeams",
+                    headers=_headers,
+                    timeout=15,
+                )
+                resp.raise_for_status()
+                rows = resp.json().get("value", [])
+        except httpx.HTTPStatusError as exc:
+            return _microsoft_error_message(exc, resource="Teams list")
+        if not rows:
+            return "No teams found for this user."
+        return "\n".join(f"- {r.get('displayName', 'Unknown')} (team_id: {r.get('id', '')})" for r in rows)
+
+    @tool
+    async def list_team_channels(team_id: str) -> str:
+        """List channels for a given Microsoft Team id."""
+        tid = (team_id or "").strip()
+        if not tid:
+            return "team_id is required."
+        try:
+            async with httpx.AsyncClient() as client:
+                resp = await client.get(
+                    f"https://graph.microsoft.com/v1.0/teams/{tid}/channels",
+                    headers=_headers,
+                    timeout=15,
+                )
+                resp.raise_for_status()
+                rows = resp.json().get("value", [])
+        except httpx.HTTPStatusError as exc:
+            return _microsoft_error_message(exc, resource="Teams channels")
+        if not rows:
+            return "No channels found for this team."
+        return "\n".join(f"- {r.get('displayName', 'Unknown')} (channel_id: {r.get('id', '')})" for r in rows)
+
+    @tool
+    async def post_channel_message(
+        team_id: str,
+        channel_id: str,
+        content: str,
+        image_url: str | None = None,
+    ) -> str:
+        """Post a message to a Microsoft Teams channel, optionally with an image URL."""
+        tid = (team_id or "").strip()
+        cid = (channel_id or "").strip()
+        text = (content or "").strip()
+        if not tid or not cid or not text:
+            return "team_id, channel_id, and content are required."
+        html = text
+        if image_url and image_url.strip():
+            url = image_url.strip()
+            html = f"{html}<br/><img src=\"{url}\" alt=\"image\" />"
+        body = {"body": {"contentType": "html", "content": html}}
+        try:
+            async with httpx.AsyncClient() as client:
+                resp = await client.post(
+                    f"https://graph.microsoft.com/v1.0/teams/{tid}/channels/{cid}/messages",
+                    headers={**_headers, "Content-Type": "application/json"},
+                    json=body,
+                    timeout=20,
+                )
+                resp.raise_for_status()
+                data = resp.json()
+        except httpx.HTTPStatusError as exc:
+            return _microsoft_error_message(exc, resource="Teams post message")
+        return f"Message posted successfully (message_id: {data.get('id', '')})."
+
     return [
         search_drive_items,
         resolve_sharepoint_link,
@@ -263,4 +334,7 @@ def make_tools(microsoft_access_token: str) -> list:
         get_excel_workbook_info,
         read_excel_range,
         write_excel_range,
+        list_teams,
+        list_team_channels,
+        post_channel_message,
     ]

@@ -25,10 +25,10 @@ import { ChatService } from '@/app/domains/admin/modules/chats/services/chat.ser
   ],
   template: `
     <div
-      class="@container mx-auto flex w-full max-w-7xl flex-auto flex-col gap-4 px-6 pt-2 sm:gap-6 lg:p-10 lg:pt-8"
+      class="@container mx-auto flex w-full max-w-7xl flex-auto flex-col gap-4 px-6 pt-2 pb-10 sm:gap-6 lg:p-10 lg:pb-12 lg:pt-8"
     >
       <p class="text-neutral-500">
-        Browse agents and use the toggle to enable or disable them in Chats (stored in
+        Browse sub-agents and use the toggle to enable or disable them in Chats (stored in
         Firestore <code class="text-sm">agents</code>).
       </p>
 
@@ -45,65 +45,56 @@ import { ChatService } from '@/app/domains/admin/modules/chats/services/chat.ser
           <mat-progress-spinner mode="indeterminate" diameter="40" />
         </div>
       } @else {
-        <div
-          class="grid grid-cols-1 gap-8 sm:grid-cols-2 lg:grid-cols-3"
-        >
+        <div class="flex w-full flex-col gap-3">
           @for (agent of agents(); track agent.id) {
             <mat-card
               appearance="outlined"
-              class="flex h-full flex-col overflow-hidden transition-shadow hover:shadow-md"
+              class="w-full transition-shadow hover:shadow-md"
             >
-              <div class="flex flex-auto flex-col gap-3 p-5">
-                <div class="flex items-start justify-between gap-3">
-                  <a
-                    class="flex min-w-0 flex-1 gap-3 no-underline"
-                    [routerLink]="[agent.slug ?? agent.id]"
-                    [class.opacity-70]="agent.disabled"
-                  >
-                    <div
-                      class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-neutral-100 dark:bg-white/10"
-                    >
-                      <mat-icon
-                        class="icon-size-5 text-neutral-600 dark:text-neutral-300"
-                        [svgIcon]="agent.icon || 'layout-grid'"
-                      />
-                    </div>
-                    <div class="min-w-0 flex-auto">
-                      <div class="font-semibold tracking-tight text-neutral-900 dark:text-neutral-100">
-                        {{ agent.name }}
-                        @if (agent.disabled) {
-                          <span
-                            class="ml-2 text-xs font-normal text-neutral-400"
-                          >
-                            (disabled)
-                          </span>
-                        }
-                      </div>
-                    </div>
-                  </a>
-                  <mat-slide-toggle
-                    class="shrink-0"
-                    [checked]="agent.enabled !== false"
-                    [disabled]="togglingId() === agent.id"
-                    [attr.aria-label]="
-                      (agent.enabled !== false ? 'Disable' : 'Enable') + ' ' + agent.name
-                    "
-                    (click)="$event.stopPropagation()"
-                    (change)="onEnabledChange(agent, $event)"
-                  />
-                </div>
+              <div class="flex w-full items-center gap-4 p-4 sm:p-5">
                 <a
-                  class="block pl-[52px] text-sm text-neutral-500 no-underline hover:text-neutral-700 dark:hover:text-neutral-300"
+                  class="flex min-w-0 flex-1 items-center gap-4 no-underline"
                   [routerLink]="[agent.slug ?? agent.id]"
+                  [class.opacity-70]="agent.disabled"
                 >
-                  {{ agent.description }}
-                </a>
-                @if (agent.config?.modelName) {
-                  <div class="pl-[52px] text-xs text-neutral-400">
-                    {{ agent.config?.chatModelProvider }} ·
-                    {{ agent.config?.modelName }}
+                  <div
+                    class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-neutral-100 dark:bg-white/10"
+                  >
+                    <mat-icon
+                      class="icon-size-5 text-neutral-600 dark:text-neutral-300"
+                      [svgIcon]="agent.icon || 'layout-grid'"
+                    />
                   </div>
-                }
+                  <div class="min-w-0 flex-1">
+                    <div class="font-semibold tracking-tight text-neutral-900 dark:text-neutral-100">
+                      {{ agent.name }}
+                      @if (agent.disabled) {
+                        <span class="ml-2 text-xs font-normal text-neutral-400">
+                          (disabled)
+                        </span>
+                      }
+                    </div>
+                    <p class="mt-0.5 text-sm text-neutral-500">
+                      {{ agent.description }}
+                    </p>
+                    @if (agent.config?.modelName) {
+                      <p class="mt-1 text-xs text-neutral-400">
+                        {{ agent.config?.chatModelProvider }} ·
+                        {{ agent.config?.modelName }}
+                      </p>
+                    }
+                  </div>
+                </a>
+                <mat-slide-toggle
+                  class="shrink-0"
+                  [checked]="agent.enabled !== false"
+                  [disabled]="togglingId() === agent.id"
+                  [attr.aria-label]="
+                    (agent.enabled !== false ? 'Disable' : 'Enable') + ' ' + agent.name
+                  "
+                  (click)="$event.stopPropagation()"
+                  (change)="onEnabledChange(agent, $event)"
+                />
               </div>
             </mat-card>
           }
@@ -124,11 +115,11 @@ export default class AgentsList implements OnInit {
   ngOnInit(): void {
     this.chat.getAgents().subscribe({
       next: (rows) => {
-        this.agents.set(rows);
+        this.agents.set(rows.filter((a) => a.type !== 'orchestrator'));
         this.loading.set(false);
       },
       error: () => {
-        this.loadError.set('Could not load agents. Check the API and Firestore seed.');
+        this.loadError.set('Could not load sub-agents. Check the API and Firestore seed.');
         this.loading.set(false);
       },
     });

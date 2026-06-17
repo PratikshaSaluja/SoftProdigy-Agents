@@ -19,14 +19,21 @@ function isSelectable(agent: Agent): boolean {
     </button>
 
     <mat-menu #agentMenu="matMenu">
-      @for (agent of agents(); track agent.id) {
-        <button
-          mat-menu-item
-          type="button"
-          [disabled]="agent.disabled === true"
-          [class.font-semibold]="agent.id === selectedAgentId()"
-          (click)="onPick(agent)"
-        >
+      <div class="px-3 pt-1 pb-1 text-[11px] uppercase tracking-wide text-neutral-500">Auto</div>
+      @for (agent of autoAgents(); track agent.id) {
+        <button mat-menu-item type="button" [disabled]="agent.disabled === true" [class.font-semibold]="agent.id === selectedAgentId()" (click)="onPick(agent)">
+          <span>{{ agent.name }}</span>
+        </button>
+      }
+      <div class="px-3 pt-2 pb-1 text-[11px] uppercase tracking-wide text-neutral-500">Agents</div>
+      @for (agent of orchestratorAgents(); track agent.id) {
+        <button mat-menu-item type="button" [disabled]="agent.disabled === true" [class.font-semibold]="agent.id === selectedAgentId()" (click)="onPick(agent)">
+          <span>{{ agent.name }}</span>
+        </button>
+      }
+      <div class="px-3 pt-2 pb-1 text-[11px] uppercase tracking-wide text-neutral-500">Sub-agents</div>
+      @for (agent of subAgents(); track agent.id) {
+        <button mat-menu-item type="button" [disabled]="agent.disabled === true" [class.font-semibold]="agent.id === selectedAgentId()" (click)="onPick(agent)">
           <span>{{ agent.name }}</span>
         </button>
       }
@@ -46,4 +53,10 @@ export class AgentSelector {
     const id = this.selectedAgentId();
     return this.agents().find((a) => a.id === id)?.name ?? 'Select agent';
   };
+
+  readonly autoAgents = () => this.agents().filter((a) => a.id === 'auto');
+  readonly orchestratorAgents = () =>
+    this.agents().filter((a) => a.id !== 'auto' && a.type === 'orchestrator');
+  readonly subAgents = () =>
+    this.agents().filter((a) => a.id !== 'auto' && a.type !== 'orchestrator');
 }

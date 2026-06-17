@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from sqlalchemy import select
 
 from lib.db import async_session_maker, engine
-from lib.models import Agent, Base
+from lib.models import Agent, Base, OrchestratorAgent
 
 _DEFAULT_LLM_CONFIG: dict[str, str] = {
     "chat_model_provider": "openai",
@@ -84,6 +84,16 @@ AGENTS: list[dict] = [
         "config": dict(_DEFAULT_LLM_CONFIG),
     },
     {
+        "id": "canva",
+        "name": "Canva",
+        "description": "Create designs, autofill brand templates, and export assets via Canva MCP.",
+        "enabled": True,
+        "slug": "canva",
+        "icon": "palette",
+        "sort_order": 19,
+        "config": dict(_DEFAULT_LLM_CONFIG),
+    },
+    {
         "id": "client_agent",
         "name": "Client",
         "description": "RAG-based client CRM with semantic memory retrieval.",
@@ -107,6 +117,8 @@ AGENTS: list[dict] = [
 
 
 async def main() -> None:
+    # Ensure all ORM models are imported before create_all.
+    _ = OrchestratorAgent
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
 

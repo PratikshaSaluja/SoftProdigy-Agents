@@ -7,6 +7,7 @@ export type AgentConfig = {
 /** Agent row from `GET /chat/agents` (Firestore `agents` collection). */
 export type Agent = {
   id: string;
+  type?: 'sub_agent' | 'orchestrator' | 'system';
   name: string;
   description: string;
   /** Firestore `enabled` */

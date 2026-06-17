@@ -8,11 +8,12 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 
-from agents.registry import get_runner
+from agents.registry import get_orchestrator_runner, get_runner
 from api.dependencies import get_current_user
 from lib.agent_router import resolve_agent_for_message
 from lib.agent_repo import AgentRepo
 from lib.client_repo import ClientRepo
+from lib.orchestrator_agent_repo import OrchestratorAgentRepo
 from lib.chat_models import (
     SendMessageRequest,
     UpdateAgentRequest,
@@ -102,6 +103,27 @@ def _semrush_api_key_from_env() -> str | None:
     return s or None
 
 
+def _canva_access_token_from_request(request: Request, body: SendMessageRequest) -> str | None:
+    """Prefer X-Canva-Token header; fall back to JSON body, then to environment variable."""
+    raw = request.headers.get("x-canva-token")
+    if raw:
+        s = raw.strip()
+        if s:
+            return s
+    if body.canva_access_token:
+        s = body.canva_access_token.strip()
+        if s:
+            return s
+
+    env_token = os.environ.get("CANVA_ACCESS_TOKEN")
+    if env_token:
+        s = env_token.strip()
+        if s:
+            return s
+
+    return None
+
+
 # ---------------------------------------------------------------------------
 # Agents (catalog in Firestore collection `agents`)
 # ---------------------------------------------------------------------------
@@ -115,6 +137,7 @@ def _serialize_agent(doc: dict) -> dict:
         cfg = {}
     return {
         "id": aid,
+        "type": "sub_agent",
         "name": doc.get("name", ""),
         "description": doc.get("description", ""),
         "enabled": bool(doc.get("enabled", True)),
@@ -129,9 +152,25 @@ def _serialize_agent(doc: dict) -> dict:
 
 
 @router.get("/agents")
-async def list_agents(_uid: str = Depends(get_current_user)) -> list[dict]:
+async def list_agents(uid: str = Depends(get_current_user)) -> list[dict]:
     rows = await AgentRepo().list_agents()
-    return [_serialize_agent(d) for d in rows]
+    out = [_serialize_agent(d) for d in rows]
+    orchestrators = await OrchestratorAgentRepo().list_for_user(uid)
+    out.extend(
+        {
+            "id": f"orch:{row['id']}",
+            "type": "orchestrator",
+            "name": row.get("name") or "Agent",
+            "description": row.get("description") or "",
+            "enabled": bool(row.get("enabled", True)),
+            "slug": row.get("slug") or row.get("id"),
+            "icon": "bot",
+            "sort_order": -10,
+            "config": row.get("config") or {},
+        }
+        for row in orchestrators
+    )
+    return out
 
 
 @router.get("/agents/slug/{slug}")
@@ -245,6 +284,8 @@ async def send_message(
     has_ghl_token = bool(ghl_pit)
     semrush_api_key = _semrush_api_key_from_env()
     has_semrush_key = bool(semrush_api_key)
+    canva_token = _canva_access_token_from_request(request, body)
+    has_canva_token = bool(canva_token)
     requested = (body.agent_id or "").strip()
     if not requested:
         raise HTTPException(status_code=400, detail="agent_id is required")
@@ -254,25 +295,28 @@ async def send_message(
         effective_agent_id = await resolve_agent_for_message(
             body.content,
             has_google=has_google_token,
+            has_microsoft=has_microsoft_token,
             has_asana=has_asana_token,
             has_ghl=has_ghl_token,
             has_semrush=has_semrush_key,
+            has_canva=has_canva_token,
             agents_catalog=catalog,
         )
         logger.info(
-            "send_message auto_route -> %s (has_google=%s has_asana=%s has_ghl=%s has_semrush=%s)",
+            "send_message auto_route -> %s (has_google=%s has_asana=%s has_ghl=%s has_semrush=%s has_canva=%s)",
             effective_agent_id,
             has_google_token,
             has_asana_token,
             has_ghl_token,
             has_semrush_key,
+            has_canva_token,
         )
     else:
         effective_agent_id = requested
 
     logger.info(
         "send_message agent_id=%r effective=%r has_google_token=%s has_microsoft_token=%s has_asana_env_token=%s "
-        "has_ghl_env_token=%s has_semrush_env_key=%s",
+        "has_ghl_env_token=%s has_semrush_env_key=%s has_canva_token=%s",
         requested,
         effective_agent_id,
         has_google_token,
@@ -280,28 +324,79 @@ async def send_message(
         has_asana_token,
         has_ghl_token,
         has_semrush_key,
+        has_canva_token,
     )
 
-    agent_doc = await AgentRepo().get_agent(effective_agent_id)
-    if agent_doc is None:
-        raise HTTPException(status_code=400, detail=f"Unknown agent: {effective_agent_id}")
-    if not agent_doc.get("enabled", True):
-        raise HTTPException(status_code=400, detail="This agent is disabled.")
+    canva_brand_kit_id: str | None = None
+    sel = (body.selected_client_id or "").strip()
+    if sel and effective_agent_id in ("client_agent", "canva"):
+        cr = ClientRepo()
+        if await cr.assert_access(sel, uid):
+            row = await cr.get(sel, uid)
+            if row:
+                if effective_agent_id == "canva":
+                    integrations = row.get("integrations") or {}
+                    if isinstance(integrations, dict):
+                        bid = str(integrations.get("canva_brand_kit_id") or "").strip()
+                        if bid:
+                            canva_brand_kit_id = bid
 
-    raw_cfg = agent_doc.get("config")
-    model_config: dict = raw_cfg if isinstance(raw_cfg, dict) else {}
+    if effective_agent_id.startswith("orch:"):
+        orch_repo = OrchestratorAgentRepo()
+        orch_id = effective_agent_id.split(":", 1)[1]
+        orch_doc = await orch_repo.get(orch_id, uid)
+        if orch_doc is None:
+            raise HTTPException(status_code=400, detail=f"Unknown agent: {effective_agent_id}")
+        if not orch_doc.get("enabled", True):
+            raise HTTPException(status_code=400, detail="This agent is disabled.")
+        raw_cfg = orch_doc.get("config")
+        model_config: dict = raw_cfg if isinstance(raw_cfg, dict) else {}
+        sub_agent_ids = [str(x) for x in (orch_doc.get("sub_agent_ids") or [])]
+        catalog = await AgentRepo().list_agents()
+        model_cfg_by_id: dict[str, dict] = {}
+        for row in catalog:
+            rid = str(row.get("id") or "")
+            cfg = row.get("config")
+            if rid and isinstance(cfg, dict):
+                model_cfg_by_id[rid] = cfg
+        runner = get_orchestrator_runner(
+            orchestrator_name=str(orch_doc.get("name") or "orchestrator_agent"),
+            system_prompt=str(orch_doc.get("system_prompt") or "You orchestrate sub-agents."),
+            sub_agent_ids=sub_agent_ids,
+            sub_agent_model_config=model_cfg_by_id,
+            google_access_token=google_token,
+            microsoft_access_token=microsoft_token,
+            asana_access_token=asana_token,
+            ghl_private_integration_token=ghl_pit,
+            ghl_location_id=ghl_location_id,
+            semrush_api_key=semrush_api_key,
+            canva_access_token=canva_token,
+            canva_brand_kit_id=canva_brand_kit_id,
+            user_id=uid,
+            model_config=model_config,
+        )
+    else:
+        agent_doc = await AgentRepo().get_agent(effective_agent_id)
+        if agent_doc is None:
+            raise HTTPException(status_code=400, detail=f"Unknown agent: {effective_agent_id}")
+        if not agent_doc.get("enabled", True):
+            raise HTTPException(status_code=400, detail="This agent is disabled.")
 
-    runner = get_runner(
-        effective_agent_id,
-        google_access_token=google_token,
-        microsoft_access_token=microsoft_token,
-        asana_access_token=asana_token,
-        ghl_private_integration_token=ghl_pit,
-        ghl_location_id=ghl_location_id,
-        semrush_api_key=semrush_api_key,
-        user_id=uid,
-        model_config=model_config,
-    )
+        raw_cfg = agent_doc.get("config")
+        model_config = raw_cfg if isinstance(raw_cfg, dict) else {}
+        runner = get_runner(
+            effective_agent_id,
+            google_access_token=google_token,
+            microsoft_access_token=microsoft_token,
+            asana_access_token=asana_token,
+            ghl_private_integration_token=ghl_pit,
+            ghl_location_id=ghl_location_id,
+            semrush_api_key=semrush_api_key,
+            canva_access_token=canva_token,
+            canva_brand_kit_id=canva_brand_kit_id,
+            user_id=uid,
+            model_config=model_config,
+        )
     if runner is None:
         if effective_agent_id == "client_agent":
             raise HTTPException(
@@ -349,10 +444,18 @@ async def send_message(
                     "See https://developer.semrush.com/api/introduction/semrush-mcp/"
                 ),
             )
+        if effective_agent_id == "canva" and not has_canva_token:
+            raise HTTPException(
+                status_code=503,
+                detail=(
+                    "Canva agent is not configured: set CANVA_ACCESS_TOKEN on the API server "
+                    "or connect your Canva account. "
+                    "See https://www.canva.com/help/mcp-agent-setup/"
+                ),
+            )
         raise HTTPException(status_code=400, detail=f"Unknown agent: {effective_agent_id}")
 
     user_message = body.content
-    sel = (body.selected_client_id or "").strip()
     if sel and effective_agent_id == "client_agent":
         cr = ClientRepo()
         if await cr.assert_access(sel, uid):

@@ -29,6 +29,19 @@ export const NAVIGATION: NavigationItem[] = [
     ],
   },
   {
+    id: 'sub-agents',
+    label: 'Sub-agents',
+    children: [
+      {
+        id: 'sub-agents/list',
+        label: 'All sub-agents',
+        icon: 'bot',
+        route: '/admin/sub-agents',
+        activeOptions: { exact: true },
+      },
+    ],
+  },
+  {
     id: 'monitoring',
     label: 'Monitering',
     children: [
