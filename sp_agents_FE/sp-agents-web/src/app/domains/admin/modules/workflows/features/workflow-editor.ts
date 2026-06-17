@@ -176,11 +176,45 @@ class WorkflowRunDialog {
                 <mat-label>Label</mat-label>
                 <input matInput [ngModel]="selectedNode()!.label" (ngModelChange)="updateSelectedNode({ label: $event })" />
               </mat-form-field>
+              <div class="rounded-lg border border-violet-200 bg-violet-50 p-3 dark:border-violet-900 dark:bg-violet-950/30">
+                <p class="text-xs font-medium text-violet-700 dark:text-violet-300">Sends output to</p>
+                @if (selectedDownstreamLabels().length === 0) {
+                  <p class="mt-1 text-sm text-amber-700 dark:text-amber-300">
+                    Not connected — drag from this node's right handle to a sub-agent.
+                  </p>
+                } @else {
+                  <ul class="mt-1 list-inside list-disc text-sm font-medium text-neutral-800 dark:text-neutral-100">
+                    @for (name of selectedDownstreamLabels(); track name) {
+                      <li>{{ name }}</li>
+                    }
+                  </ul>
+                }
+                <p class="mt-2 text-xs text-neutral-600 dark:text-neutral-400">
+                  Text entered when you click Run is passed to connected sub-agents.
+                </p>
+              </div>
             } @else {
               <div class="flex flex-col gap-3">
                 <div>
                   <p class="text-xs text-neutral-500">Sub-agent</p>
                   <p class="text-sm font-medium">{{ selectedNode()!.label || selectedNode()!.subAgentId }}</p>
+                </div>
+                <div class="rounded-lg border border-sky-200 bg-sky-50 p-3 dark:border-sky-900 dark:bg-sky-950/30">
+                  <p class="text-xs font-medium text-sky-700 dark:text-sky-300">Receives input from</p>
+                  @if (selectedUpstreamLabels().length === 0) {
+                    <p class="mt-1 text-sm text-amber-700 dark:text-amber-300">
+                      Not connected — connect an arrow into this node's left handle.
+                    </p>
+                  } @else {
+                    <ul class="mt-1 list-inside list-disc text-sm font-medium text-neutral-800 dark:text-neutral-100">
+                      @for (name of selectedUpstreamLabels(); track name) {
+                        <li>{{ name }}</li>
+                      }
+                    </ul>
+                  }
+                  <p class="mt-2 text-xs text-neutral-600 dark:text-neutral-400">
+                    Upstream output is appended below your role text when this node runs.
+                  </p>
                 </div>
                 <mat-form-field appearance="outline" class="w-full">
                   <mat-label>Role / instructions</mat-label>
@@ -189,8 +223,9 @@ class WorkflowRunDialog {
                     rows="6"
                     [ngModel]="selectedNode()!.role"
                     (ngModelChange)="updateSelectedNode({ role: $event })"
-                    placeholder="What should this sub-agent do with the input?"
+                    placeholder="Describe what this sub-agent should do with the incoming text from the connected upstream node(s). Example: Summarize the input and extract 3 action items."
                   ></textarea>
+                  <mat-hint>The upstream node's output is passed in automatically at run time.</mat-hint>
                 </mat-form-field>
                 <button mat-stroked-button color="warn" type="button" (click)="deleteSelectedNode()">
                   Delete node
@@ -206,11 +241,23 @@ class WorkflowRunDialog {
             }
             @if (stepOutputs().length > 0) {
               <div class="mt-4">
-                <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">Step outputs</p>
+                <p class="mb-1 text-xs font-semibold uppercase tracking-wide text-neutral-500">Step outputs</p>
+                <p class="mb-2 text-xs text-neutral-500">
+                  Expand each step to verify the output passed to the next node.
+                </p>
                 @for (step of stepOutputs(); track step.nodeId) {
-                  <details class="mb-2 rounded-lg border border-neutral-200 p-2 dark:border-neutral-700">
-                    <summary class="cursor-pointer text-xs font-medium">{{ step.label }}</summary>
-                    <pre class="mt-2 max-h-32 overflow-auto whitespace-pre-wrap text-xs text-neutral-600 dark:text-neutral-400">{{ step.output }}</pre>
+                  <details
+                    class="mb-2 rounded-lg border border-neutral-200 p-2 dark:border-neutral-700"
+                    [open]="step.nodeId === selectedNodeId()"
+                  >
+                    <summary class="cursor-pointer text-xs font-medium">
+                      Step {{ step.stepIndex }}: {{ step.label }}
+                    </summary>
+                    <p class="mt-2 text-xs text-neutral-500">
+                      Input from:
+                      <span class="font-medium text-neutral-700 dark:text-neutral-300">{{ step.inputFromLabel }}</span>
+                    </p>
+                    <pre class="mt-2 max-h-32 overflow-auto whitespace-pre-wrap rounded bg-neutral-100 p-2 text-xs text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400">{{ step.output }}</pre>
                   </details>
                 }
               </div>
@@ -238,7 +285,15 @@ export default class WorkflowEditor implements OnInit, OnDestroy {
   running = signal(false);
   runError = signal<string | null>(null);
   runOutput = signal<string | null>(null);
-  stepOutputs = signal<{ nodeId: string; label: string; output: string }[]>([]);
+  stepOutputs = signal<
+    {
+      nodeId: string;
+      label: string;
+      output: string;
+      stepIndex: number;
+      inputFromLabel: string;
+    }[]
+  >([]);
 
   subAgents = signal<Agent[]>([]);
   graphNodes = signal<WorkflowDefinitionNode[]>([]);
@@ -249,6 +304,24 @@ export default class WorkflowEditor implements OnInit, OnDestroy {
     const id = this.selection.selectedNodeId();
     if (!id) return null;
     return this.graphNodes().find((n) => n.id === id) ?? null;
+  });
+
+  selectedNodeId = computed(() => this.selection.selectedNodeId());
+
+  selectedUpstreamLabels = computed(() => {
+    const node = this.selectedNode();
+    if (!node || node.type === 'input') return [];
+    return this.graphEdges()
+      .filter((edge) => edge.target === node.id)
+      .map((edge) => this.nodeLabel(this.graphNodes().find((n) => n.id === edge.source)));
+  });
+
+  selectedDownstreamLabels = computed(() => {
+    const node = this.selectedNode();
+    if (!node) return [];
+    return this.graphEdges()
+      .filter((edge) => edge.source === node.id)
+      .map((edge) => this.nodeLabel(this.graphNodes().find((n) => n.id === edge.target)));
   });
 
   vflowNodes = signal<Node[]>([]);
@@ -441,12 +514,23 @@ export default class WorkflowEditor implements OnInit, OnDestroy {
         } else if (event.type === 'node_complete') {
           this.setNodeStatus(event.node_id, 'done');
           const node = this.graphNodes().find((n) => n.id === event.node_id);
+          const upstreamIds = this.graphEdges()
+            .filter((edge) => edge.target === event.node_id)
+            .map((edge) => edge.source);
+          const inputFromLabel =
+            upstreamIds.length === 0
+              ? 'Run dialog (no upstream connection)'
+              : upstreamIds
+                  .map((id) => this.nodeLabel(this.graphNodes().find((n) => n.id === id)))
+                  .join(', ');
           this.stepOutputs.update((steps) => [
             ...steps,
             {
               nodeId: event.node_id,
               label: node?.label || event.sub_agent_id,
               output: event.output,
+              stepIndex: steps.length + 1,
+              inputFromLabel,
             },
           ]);
         } else if (event.type === 'node_error') {
@@ -456,6 +540,12 @@ export default class WorkflowEditor implements OnInit, OnDestroy {
         } else if (event.type === 'done') {
           this.runOutput.set(event.output);
         }
+  }
+
+  private nodeLabel(node: WorkflowDefinitionNode | undefined): string {
+    if (!node) return 'Unknown';
+    if (node.type === 'input') return node.label || 'Start';
+    return node.label || node.subAgentId || 'Sub-agent';
   }
 
   private currentDefinition(): WorkflowDefinition {
