@@ -257,6 +257,31 @@ def make_tools(microsoft_access_token: str) -> list:
             
         return f"Successfully wrote {len(rows)} rows to {sheet_name}!{range_address}."
 
+    @tool
+    async def create_share_link(drive_id: str, item_id: str) -> str:
+        """Create a public, anonymous sharing link (view only) for a document or image.
+        
+        Use this when you need to provide a public link to a file so that anyone can access it.
+        """
+        try:
+            logger.info("microsoft create_share_link: item_id=%s", item_id)
+            async with httpx.AsyncClient() as client:
+                resp = await client.post(
+                    f"https://graph.microsoft.com/v1.0/drives/{drive_id}/items/{item_id}/createLink",
+                    headers={**_headers, "Content-Type": "application/json"},
+                    json={"type": "view", "scope": "anonymous"},
+                    timeout=15,
+                )
+                resp.raise_for_status()
+                data = resp.json()
+        except httpx.HTTPStatusError as exc:
+            return _microsoft_error_message(exc, resource="Share link creation")
+            
+        link = data.get("link", {}).get("webUrl")
+        if not link:
+            return "Failed to generate a public link."
+        return f"Public Link: {link}"
+
     return [
         search_drive_items,
         resolve_sharepoint_link,
@@ -264,4 +289,5 @@ def make_tools(microsoft_access_token: str) -> list:
         get_excel_workbook_info,
         read_excel_range,
         write_excel_range,
+        create_share_link,
     ]

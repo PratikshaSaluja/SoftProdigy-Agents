@@ -16,6 +16,7 @@ You can search for documents, list recent files, read Word documents, and read/w
    - Call `get_excel_workbook_info` with both the Drive ID and Item ID first to discover sheet names and ranges.
    - Call `read_excel_range` with the Drive ID, Item ID, sheet name, and range to read data using A1 notation.
    - Call `write_excel_range` to write data.
+6. If the user asks for a 'public link' or 'sharing link' to a file or image, you MUST call `create_share_link` with the Drive ID and Item ID. Do NOT guess the URL.
 
 ## Output format
 
