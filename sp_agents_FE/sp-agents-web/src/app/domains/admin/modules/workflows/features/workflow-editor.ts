@@ -1,0 +1,548 @@
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  effect,
+  inject,
+  OnDestroy,
+  OnInit,
+  signal,
+  viewChild,
+} from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { MatButtonModule } from '@angular/material/button';
+import { MatDialog, MatDialogModule } from '@angular/material/dialog';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatIconModule } from '@angular/material/icon';
+import { MatInputModule } from '@angular/material/input';
+import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
+import { ActivatedRoute, RouterLink } from '@angular/router';
+import {
+  createEdge,
+  createNode,
+  isComponentNode,
+  MiniMapComponent,
+  type Connection,
+  type Edge,
+  type Node,
+  Vflow,
+  VflowComponent,
+} from 'ngx-vflow';
+import { Subscription } from 'rxjs';
+import type { Agent } from '@/app/domains/admin/modules/chats/models/agent.model';
+import { ChatService } from '@/app/domains/admin/modules/chats/services/chat.service';
+import { InputNodeComponent } from '../components/nodes/input-node.component';
+import { SubAgentNodeComponent } from '../components/nodes/sub-agent-node.component';
+import type {
+  Workflow,
+  WorkflowDefinition,
+  WorkflowDefinitionEdge,
+  WorkflowDefinitionNode,
+  WorkflowNodeStatus,
+  WorkflowSseEvent,
+} from '../models/workflow.model';
+import { WorkflowService } from '../services/workflow.service';
+import { WorkflowSelectionService } from '../services/workflow-selection.service';
+
+function newId(prefix: string): string {
+  return `${prefix}-${crypto.randomUUID().slice(0, 8)}`;
+}
+
+@Component({
+  selector: 'workflow-run-dialog',
+  imports: [FormsModule, MatDialogModule, MatFormFieldModule, MatInputModule, MatButtonModule],
+  template: `
+    <h2 mat-dialog-title>Run workflow</h2>
+    <div mat-dialog-content class="flex flex-col gap-3 pt-2">
+      <mat-form-field appearance="outline" class="w-full">
+        <mat-label>Initial input</mat-label>
+        <textarea matInput rows="4" [(ngModel)]="inputText" placeholder="Enter the starting prompt..."></textarea>
+      </mat-form-field>
+    </div>
+    <div mat-dialog-actions align="end">
+      <button mat-button type="button" [mat-dialog-close]="null">Cancel</button>
+      <button mat-flat-button color="primary" type="button" [disabled]="!inputText.trim()" [mat-dialog-close]="inputText.trim()">
+        Run
+      </button>
+    </div>
+  `,
+})
+class WorkflowRunDialog {
+  inputText = '';
+}
+
+@Component({
+  selector: 'workflow-editor',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  providers: [WorkflowSelectionService],
+  imports: [
+    RouterLink,
+    FormsModule,
+    MatButtonModule,
+    MatFormFieldModule,
+    MatIconModule,
+    MatInputModule,
+    MatProgressSpinnerModule,
+    MatDialogModule,
+    ...Vflow,
+    MiniMapComponent,
+  ],
+  template: `
+    <div class="flex h-[calc(100vh-4rem)] min-h-[560px] flex-col bg-neutral-100 dark:bg-neutral-950">
+      <div class="flex shrink-0 items-center gap-3 border-b border-neutral-200 bg-white px-4 py-3 dark:border-neutral-800 dark:bg-neutral-900">
+        <a class="inline-flex items-center gap-1 text-sm text-neutral-600 hover:text-neutral-900 dark:text-neutral-400" routerLink="/admin/workflows">
+          <mat-icon class="icon-size-4" svgIcon="arrow-left" />
+        </a>
+        <div class="min-w-0 flex-auto">
+          <h1 class="truncate text-lg font-semibold text-neutral-900 dark:text-neutral-100">
+            {{ workflow()?.name || 'Workflow' }}
+          </h1>
+          <p class="truncate text-xs text-neutral-500">{{ workflow()?.description }}</p>
+        </div>
+        @if (saveError()) {
+          <span class="text-sm text-red-600">{{ saveError() }}</span>
+        }
+        @if (runError()) {
+          <span class="text-sm text-red-600">{{ runError() }}</span>
+        }
+        <button mat-stroked-button type="button" (click)="save()" [disabled]="saving() || !workflow()">
+          @if (saving()) {
+            <mat-progress-spinner mode="indeterminate" diameter="18" />
+          } @else {
+            Save
+          }
+        </button>
+        <button mat-flat-button color="primary" type="button" (click)="run()" [disabled]="running() || !workflow()">
+          @if (running()) {
+            <mat-progress-spinner mode="indeterminate" diameter="18" />
+          } @else {
+            <ng-container>
+              <mat-icon class="icon-size-4" svgIcon="play" />
+              Run
+            </ng-container>
+          }
+        </button>
+      </div>
+
+      @if (loading()) {
+        <div class="flex flex-auto items-center justify-center">
+          <mat-progress-spinner mode="indeterminate" diameter="40" />
+        </div>
+      } @else if (loadError()) {
+        <div class="flex flex-auto items-center justify-center text-red-600">{{ loadError() }}</div>
+      } @else {
+        <div class="flex min-h-0 flex-auto">
+          <!-- Palette -->
+          <aside class="w-56 shrink-0 overflow-y-auto border-r border-neutral-200 bg-white p-3 dark:border-neutral-800 dark:bg-neutral-900">
+            <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">Sub-agents</p>
+            <div class="flex flex-col gap-2">
+              @for (agent of subAgents(); track agent.id) {
+                <button
+                  type="button"
+                  class="flex items-center gap-2 rounded-lg border border-neutral-200 px-3 py-2 text-left text-sm hover:border-sky-400 hover:bg-sky-50 dark:border-neutral-700 dark:hover:bg-sky-950/30"
+                  (click)="addSubAgentNode(agent)"
+                >
+                  <mat-icon class="icon-size-4 text-sky-600" svgIcon="bot" />
+                  <span class="truncate">{{ agent.name }}</span>
+                </button>
+              }
+            </div>
+          </aside>
+
+          <!-- Canvas -->
+          <div class="relative min-w-0 flex-auto">
+            <vflow
+              #vflow
+              view="auto"
+              [nodes]="vflowNodes()"
+              [edges]="vflowEdges()"
+              [background]="{ type: 'dots', color: '#d4d4d8' }"
+              [alignmentHelper]="true"
+              [snapGrid]="[20, 20]"
+              (connect)="onConnect($event)"
+              (nodesChanges.select)="onNodeSelectChange($event)"
+            >
+              <mini-map position="bottom-right" />
+            </vflow>
+          </div>
+
+          <!-- Properties -->
+          <aside class="w-72 shrink-0 overflow-y-auto border-l border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900">
+            <p class="mb-3 text-xs font-semibold uppercase tracking-wide text-neutral-500">Properties</p>
+            @if (!selectedNode()) {
+              <p class="text-sm text-neutral-500">Select a node to edit its properties.</p>
+            } @else if (selectedNode()!.type === 'input') {
+              <mat-form-field appearance="outline" class="w-full">
+                <mat-label>Label</mat-label>
+                <input matInput [ngModel]="selectedNode()!.label" (ngModelChange)="updateSelectedNode({ label: $event })" />
+              </mat-form-field>
+            } @else {
+              <div class="flex flex-col gap-3">
+                <div>
+                  <p class="text-xs text-neutral-500">Sub-agent</p>
+                  <p class="text-sm font-medium">{{ selectedNode()!.label || selectedNode()!.subAgentId }}</p>
+                </div>
+                <mat-form-field appearance="outline" class="w-full">
+                  <mat-label>Role / instructions</mat-label>
+                  <textarea
+                    matInput
+                    rows="6"
+                    [ngModel]="selectedNode()!.role"
+                    (ngModelChange)="updateSelectedNode({ role: $event })"
+                    placeholder="What should this sub-agent do with the input?"
+                  ></textarea>
+                </mat-form-field>
+                <button mat-stroked-button color="warn" type="button" (click)="deleteSelectedNode()">
+                  Delete node
+                </button>
+              </div>
+            }
+
+            @if (runOutput()) {
+              <div class="mt-6 border-t border-neutral-200 pt-4 dark:border-neutral-700">
+                <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">Final output</p>
+                <pre class="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-neutral-100 p-3 text-xs dark:bg-neutral-800">{{ runOutput() }}</pre>
+              </div>
+            }
+            @if (stepOutputs().length > 0) {
+              <div class="mt-4">
+                <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">Step outputs</p>
+                @for (step of stepOutputs(); track step.nodeId) {
+                  <details class="mb-2 rounded-lg border border-neutral-200 p-2 dark:border-neutral-700">
+                    <summary class="cursor-pointer text-xs font-medium">{{ step.label }}</summary>
+                    <pre class="mt-2 max-h-32 overflow-auto whitespace-pre-wrap text-xs text-neutral-600 dark:text-neutral-400">{{ step.output }}</pre>
+                  </details>
+                }
+              </div>
+            }
+          </aside>
+        </div>
+      }
+    </div>
+  `,
+})
+export default class WorkflowEditor implements OnInit, OnDestroy {
+  private route = inject(ActivatedRoute);
+  private workflowService = inject(WorkflowService);
+  private chatService = inject(ChatService);
+  private dialog = inject(MatDialog);
+  private selection = inject(WorkflowSelectionService);
+
+  vflow = viewChild<VflowComponent>('vflow');
+
+  workflow = signal<Workflow | null>(null);
+  loading = signal(true);
+  loadError = signal<string | null>(null);
+  saving = signal(false);
+  saveError = signal<string | null>(null);
+  running = signal(false);
+  runError = signal<string | null>(null);
+  runOutput = signal<string | null>(null);
+  stepOutputs = signal<{ nodeId: string; label: string; output: string }[]>([]);
+
+  subAgents = signal<Agent[]>([]);
+  graphNodes = signal<WorkflowDefinitionNode[]>([]);
+  graphEdges = signal<WorkflowDefinitionEdge[]>([]);
+  nodeStatuses = signal<Record<string, WorkflowNodeStatus>>({});
+
+  selectedNode = computed(() => {
+    const id = this.selection.selectedNodeId();
+    if (!id) return null;
+    return this.graphNodes().find((n) => n.id === id) ?? null;
+  });
+
+  vflowNodes = signal<Node[]>([]);
+  vflowEdges = signal<Edge[]>([]);
+
+  private subs = new Subscription();
+  private positionSyncTimer: ReturnType<typeof setTimeout> | null = null;
+
+  constructor() {
+    effect(() => {
+      const v = this.vflow();
+      if (!v) return;
+      this.subs.unsubscribe();
+      this.subs = new Subscription();
+      this.subs.add(
+        v.nodesChange$.subscribe((changes: import('ngx-vflow').NodeChange[]) => {
+          for (const change of changes) {
+            if (change.type === 'position') {
+              this.schedulePositionSync();
+            }
+          }
+        }),
+      );
+    });
+  }
+
+  ngOnInit(): void {
+    const slug = this.route.snapshot.paramMap.get('slug') ?? '';
+    this.chatService.getAgents().subscribe({
+      next: (agents) => {
+        this.subAgents.set(agents.filter((a) => a.type !== 'orchestrator' && a.enabled !== false));
+      },
+    });
+    this.workflowService.getBySlug(slug).subscribe({
+      next: (wf) => {
+        this.workflow.set(wf);
+        this.graphNodes.set([...wf.definition.nodes]);
+        this.graphEdges.set([...wf.definition.edges]);
+        this.syncCanvasFromGraph();
+        this.loading.set(false);
+      },
+      error: (err: Error) => {
+        this.loadError.set(err.message ?? 'Failed to load workflow');
+        this.loading.set(false);
+      },
+    });
+  }
+
+  ngOnDestroy(): void {
+    this.subs.unsubscribe();
+    if (this.positionSyncTimer) clearTimeout(this.positionSyncTimer);
+  }
+
+  addSubAgentNode(agent: Agent): void {
+    const id = newId('node');
+    const node: WorkflowDefinitionNode = {
+      id,
+      type: 'sub_agent',
+      label: agent.name,
+      subAgentId: agent.id,
+      role: '',
+      position: { x: 280 + this.graphNodes().length * 40, y: 180 + this.graphNodes().length * 20 },
+    };
+    this.graphNodes.update((nodes) => [...nodes, node]);
+    this.vflowNodes.update((nodes) => [
+      ...nodes,
+      this.buildVflowNode(node, 'idle'),
+    ]);
+    this.selection.select(id);
+  }
+
+  onNodeSelectChange(changes: import('ngx-vflow').NodeSelectedChange[]): void {
+    for (const change of changes) {
+      if (change.selected) {
+        this.selection.select(change.id);
+      }
+    }
+  }
+
+  onConnect(connection: Connection): void {
+    const exists = this.graphEdges().some(
+      (e) => e.source === connection.source && e.target === connection.target,
+    );
+    if (exists) return;
+    const id = newId('e');
+    const edgeDef: WorkflowDefinitionEdge = {
+      id,
+      source: connection.source,
+      target: connection.target,
+    };
+    const edge = createEdge({
+      id,
+      source: connection.source,
+      target: connection.target,
+      curve: 'smooth-step',
+    }) as Edge;
+    this.graphEdges.update((edges) => [...edges, edgeDef]);
+    this.vflowEdges.update((edges) => [...edges, edge]);
+  }
+
+  updateSelectedNode(patch: Partial<WorkflowDefinitionNode>): void {
+    const id = this.selection.selectedNodeId();
+    if (!id) return;
+    this.graphNodes.update((nodes) =>
+      nodes.map((n) => (n.id === id ? { ...n, ...patch } : n)),
+    );
+    const vf = this.vflow()?.getNode(id);
+    if (vf && isComponentNode(vf) && vf.data) {
+      const current = vf.data();
+      if (current && typeof current === 'object') {
+        vf.data.set({ ...current, ...patch });
+      }
+    }
+  }
+
+  deleteSelectedNode(): void {
+    const id = this.selection.selectedNodeId();
+    if (!id) return;
+    const node = this.graphNodes().find((n) => n.id === id);
+    if (!node || node.type === 'input') return;
+    this.graphNodes.update((nodes) => nodes.filter((n) => n.id !== id));
+    this.graphEdges.update((edges) => edges.filter((e) => e.source !== id && e.target !== id));
+    this.vflowNodes.update((nodes) => nodes.filter((n) => n.id !== id));
+    this.vflowEdges.update((edges) => edges.filter((e) => e.source !== id && e.target !== id));
+    this.selection.clear();
+  }
+
+  save(): void {
+    const wf = this.workflow();
+    if (!wf) return;
+    this.syncPositionsFromCanvas();
+    const definition = this.currentDefinition();
+    this.saving.set(true);
+    this.saveError.set(null);
+    this.workflowService.update(wf.id, { definition }).subscribe({
+      next: (updated) => {
+        this.workflow.set(updated);
+        this.saving.set(false);
+      },
+      error: (err: Error) => {
+        this.saveError.set(err.message ?? 'Failed to save workflow');
+        this.saving.set(false);
+      },
+    });
+  }
+
+  run(): void {
+    const wf = this.workflow();
+    if (!wf) return;
+    this.syncPositionsFromCanvas();
+    const dialogRef = this.dialog.open(WorkflowRunDialog, { width: '480px' });
+    dialogRef.afterClosed().subscribe((input: string | null) => {
+      if (!input) return;
+      this.executeWorkflow(wf.id, input);
+    });
+  }
+
+  private executeWorkflow(workflowId: string, input: string): void {
+    this.syncPositionsFromCanvas();
+    const definition = this.currentDefinition();
+    this.running.set(true);
+    this.runError.set(null);
+    this.runOutput.set(null);
+    this.stepOutputs.set([]);
+    this.resetNodeStatuses();
+
+    this.workflowService.update(workflowId, { definition }).subscribe({
+      next: () => {
+        this.workflowService.execute(workflowId, input).subscribe({
+          next: (event) => this.handleRunEvent(event),
+          error: (err: Error) => {
+            this.runError.set(err.message ?? 'Workflow execution failed');
+            this.running.set(false);
+          },
+          complete: () => {
+            this.running.set(false);
+          },
+        });
+      },
+      error: (err: Error) => {
+        this.runError.set(err.message ?? 'Failed to save workflow before run');
+        this.running.set(false);
+      },
+    });
+  }
+
+  private handleRunEvent(event: WorkflowSseEvent): void {
+        if (event.type === 'node_start') {
+          this.setNodeStatus(event.node_id, 'running');
+        } else if (event.type === 'node_complete') {
+          this.setNodeStatus(event.node_id, 'done');
+          const node = this.graphNodes().find((n) => n.id === event.node_id);
+          this.stepOutputs.update((steps) => [
+            ...steps,
+            {
+              nodeId: event.node_id,
+              label: node?.label || event.sub_agent_id,
+              output: event.output,
+            },
+          ]);
+        } else if (event.type === 'node_error') {
+          this.setNodeStatus(event.node_id, 'error');
+        } else if (event.type === 'error') {
+          this.runError.set(event.message);
+        } else if (event.type === 'done') {
+          this.runOutput.set(event.output);
+        }
+  }
+
+  private currentDefinition(): WorkflowDefinition {
+    const wf = this.workflow();
+    return {
+      viewport: wf?.definition.viewport ?? { x: 0, y: 0, zoom: 1 },
+      nodes: this.graphNodes(),
+      edges: this.graphEdges(),
+    };
+  }
+
+  private syncCanvasFromGraph(): void {
+    const statuses = this.nodeStatuses();
+    this.vflowNodes.set(this.graphNodes().map((n) => this.buildVflowNode(n, statuses[n.id] ?? 'idle')));
+    this.vflowEdges.set(
+      this.graphEdges().map(
+        (edge) =>
+          createEdge({
+            id: edge.id,
+            source: edge.source,
+            target: edge.target,
+            curve: 'smooth-step',
+          }) as Edge,
+      ),
+    );
+  }
+
+  private buildVflowNode(
+    n: WorkflowDefinitionNode,
+    status: WorkflowNodeStatus,
+  ): Node {
+    if (n.type === 'input') {
+      return createNode({
+        id: n.id,
+        type: InputNodeComponent,
+        point: { x: n.position.x, y: n.position.y },
+        data: { label: n.label || 'Start', status },
+      }) as Node;
+    }
+    return createNode({
+      id: n.id,
+      type: SubAgentNodeComponent,
+      point: { x: n.position.x, y: n.position.y },
+      data: {
+        label: n.label || n.subAgentId || 'Sub-agent',
+        subAgentId: n.subAgentId || '',
+        role: n.role || '',
+        status,
+      },
+    }) as Node;
+  }
+
+  private schedulePositionSync(): void {
+    if (this.positionSyncTimer) clearTimeout(this.positionSyncTimer);
+    this.positionSyncTimer = setTimeout(() => this.syncPositionsFromCanvas(), 100);
+  }
+
+  private syncPositionsFromCanvas(): void {
+    const v = this.vflow();
+    if (!v) return;
+    this.graphNodes.update((nodes) =>
+      nodes.map((n) => {
+        const vfNode = v.getNode(n.id);
+        if (!vfNode) return n;
+        const point = vfNode.point();
+        return { ...n, position: { x: point.x, y: point.y } };
+      }),
+    );
+  }
+
+  private resetNodeStatuses(): void {
+    const statuses: Record<string, WorkflowNodeStatus> = {};
+    for (const n of this.graphNodes()) statuses[n.id] = 'idle';
+    this.nodeStatuses.set(statuses);
+    for (const n of this.graphNodes()) {
+      this.setNodeStatus(n.id, 'idle');
+    }
+  }
+
+  private setNodeStatus(nodeId: string, status: WorkflowNodeStatus): void {
+    this.nodeStatuses.update((s) => ({ ...s, [nodeId]: status }));
+    const vf = this.vflow()?.getNode(nodeId);
+    if (vf && isComponentNode(vf) && vf.data) {
+      const current = vf.data();
+      if (current && typeof current === 'object') {
+        vf.data.set({ ...current, status });
+      }
+    }
+  }
+}

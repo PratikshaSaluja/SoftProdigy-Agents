@@ -64,6 +64,41 @@ class CreateOrchestratorAgentRequest(BaseModel):
     model_name: str = "gpt-4o-mini"
 
 
+class CreateWorkflowRequest(BaseModel):
+    name: str
+    description: str | None = None
+    slug: str
+    enabled: bool = True
+    definition: dict[str, Any] | None = None
+
+
+class UpdateWorkflowRequest(BaseModel):
+    name: str | None = None
+    description: str | None = None
+    slug: str | None = None
+    enabled: bool | None = None
+    definition: dict[str, Any] | None = None
+
+    @model_validator(mode="after")
+    def at_least_one_field(self) -> "UpdateWorkflowRequest":
+        if (
+            self.name is None
+            and self.description is None
+            and self.slug is None
+            and self.enabled is None
+            and self.definition is None
+        ):
+            raise ValueError("At least one field is required")
+        return self
+
+
+class ExecuteWorkflowRequest(BaseModel):
+    input: str
+    google_access_token: str | None = None
+    microsoft_access_token: str | None = None
+    canva_access_token: str | None = None
+
+
 class UpdateOrchestratorAgentRequest(BaseModel):
     name: str | None = None
     description: str | None = None

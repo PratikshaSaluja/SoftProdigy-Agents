@@ -54,6 +54,26 @@ export const NAVIGATION: NavigationItem[] = [
     ],
   },
   {
+    id: 'workflows',
+    label: 'Workflows',
+    children: [
+      {
+        id: 'workflows/list',
+        label: 'All workflows',
+        icon: 'git-branch',
+        route: '/admin/workflows',
+        activeOptions: { exact: true },
+      },
+      {
+        id: 'workflows/create',
+        label: 'Create workflow',
+        icon: 'plus-circle',
+        route: '/admin/workflows/create',
+        activeOptions: { exact: true },
+      },
+    ],
+  },
+  {
     id: 'chats',
     label: 'Chats',
     children: [

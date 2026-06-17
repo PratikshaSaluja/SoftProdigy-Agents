@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from sqlalchemy import select
 
 from lib.db import async_session_maker, engine
-from lib.models import Agent, Base, OrchestratorAgent
+from lib.models import Agent, Base, OrchestratorAgent, Workflow
 
 _DEFAULT_LLM_CONFIG: dict[str, str] = {
     "chat_model_provider": "openai",
@@ -119,6 +119,7 @@ AGENTS: list[dict] = [
 async def main() -> None:
     # Ensure all ORM models are imported before create_all.
     _ = OrchestratorAgent
+    _ = Workflow
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
 

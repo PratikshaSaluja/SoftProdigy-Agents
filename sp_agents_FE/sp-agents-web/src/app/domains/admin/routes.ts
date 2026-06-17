@@ -20,6 +20,11 @@ const routes: Routes = [
         data: { pageTitle: 'Sub-agents' },
       },
       {
+        path: 'workflows',
+        loadChildren: () => import('./modules/workflows/routes'),
+        data: { pageTitle: 'Workflows' },
+      },
+      {
         path: 'chats',
         loadChildren: () =>
           import('@/app/domains/admin/modules/chats/routes'),
