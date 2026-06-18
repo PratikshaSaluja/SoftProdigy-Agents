@@ -19,6 +19,9 @@ from langchain_core.tools import BaseTool
 
 load_dotenv()
 
+# Disable OpenAI's 120s streaming chunk timeout. Tools like processing Excel can take long.
+os.environ["LANGCHAIN_OPENAI_STREAM_CHUNK_TIMEOUT_S"] = "0"
+
 DEFAULT_MODEL = os.getenv("DEFAULT_MODEL", "claude-opus-4-6")
 
 
@@ -199,6 +202,7 @@ class AgentRunner:
             run_name=agent_name,
             tags=[agent_name, f"client:{client_id}"],
             metadata={"agent": agent_name, "client_id": client_id},
+            recursion_limit=150,
         )
 
     @staticmethod
