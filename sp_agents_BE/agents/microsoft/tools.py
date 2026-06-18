@@ -1,6 +1,8 @@
 import io
 import base64
 import logging
+import os
+import datetime
 import httpx
 from langchain_core.tools import tool
 
@@ -117,6 +119,32 @@ def make_tools(microsoft_access_token: str) -> list:
             return "Could not extract an item ID from this link."
             
         return f"Successfully resolved link. Name: {name}, Item ID: {item_id}, Drive ID: {drive_id}"
+
+    @tool
+    async def get_drive_item_download_url(drive_id: str, item_id: str) -> str:
+        """Get the direct download URL for a file in OneDrive/SharePoint.
+        
+        This URL provides direct, pre-authenticated access to the raw file (like an image).
+        Use this to convert a OneDrive file into a direct image URL for the Teams webhook.
+        """
+        try:
+            logger.info("microsoft get_drive_item_download_url: item_id=%s", item_id)
+            async with httpx.AsyncClient() as client:
+                resp = await client.get(
+                    f"https://graph.microsoft.com/v1.0/drives/{drive_id}/items/{item_id}",
+                    headers=_headers,
+                    timeout=15,
+                )
+                resp.raise_for_status()
+                data = resp.json()
+        except httpx.HTTPStatusError as exc:
+            return _microsoft_error_message(exc, resource="Drive item")
+            
+        download_url = data.get("@microsoft.graph.downloadUrl")
+        if not download_url:
+            return "Could not find a download URL for this item."
+            
+        return download_url
 
     @tool
     async def get_word_document(drive_id: str, item_id: str) -> str:
@@ -282,12 +310,86 @@ def make_tools(microsoft_access_token: str) -> list:
             return "Failed to generate a public link."
         return f"Public Link: {link}"
 
+    @tool
+    async def send_teams_birthday_webhook(name: str, date_of_birth: str, personalized_birthday_message: str, banner_url: str = "") -> str:
+        """Send a birthday message to the configured Microsoft Teams webhook.
+        
+        Use this tool to send a birthday message template.
+        Provide the person's name, date_of_birth (MUST be in YYYY-MM-DD format), a personalized_birthday_message (generate a unique, thoughtful, 3-4 line paragraph), and optionally a banner_url (image link).
+        The tool will automatically verify if the date_of_birth matches today's date. If it doesn't, it will skip sending.
+        """
+        try:
+            # Parse the date using the strict format required
+            dob_parsed = datetime.datetime.strptime(date_of_birth, "%Y-%m-%d")
+            today = datetime.datetime.now()
+            if dob_parsed.month != today.month or dob_parsed.day != today.day:
+                return f"Skipped: {name}'s birthday ({date_of_birth}) is not today."
+        except Exception as e:
+            logger.warning("Could not parse date of birth '%s' for %s: %s", date_of_birth, name, e)
+            return f"ERROR: Could not parse date of birth '{date_of_birth}'. Please provide it in exactly YYYY-MM-DD format."
+
+        webhook_url = os.environ.get("TEAMS_WEBHOOK_URL")
+        if not webhook_url:
+            return "ERROR: TEAMS_WEBHOOK_URL environment variable is not set."
+            
+        # The Teams workflow template requires an Adaptive Card payload
+        card_body = [
+            {
+                "type": "TextBlock",
+                "text": f"**Wishing you a very Happy Birthday {name}!** 🎉",
+                "weight": "Bolder",
+                "size": "Large",
+                "wrap": True
+            },
+            {
+                "type": "TextBlock",
+                "text": personalized_birthday_message,
+                "wrap": True,
+                "size": "Default",
+                "weight": "Default"
+            }
+        ]
+        
+        if banner_url and str(banner_url).strip():
+            card_body.append({
+                "type": "Image",
+                "url": str(banner_url).strip()
+            })
+
+        teams_payload = {
+            "type": "message",
+            "attachments": [
+                {
+                    "contentType": "application/vnd.microsoft.card.adaptive",
+                    "content": {
+                        "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+                        "type": "AdaptiveCard",
+                        "version": "1.2",
+                        "body": card_body
+                    }
+                }
+            ]
+        }
+
+        try:
+            logger.info("microsoft send_teams_birthday_webhook for: %s", name)
+            async with httpx.AsyncClient() as client:
+                response = await client.post(webhook_url, json=teams_payload, timeout=10.0)
+                response.raise_for_status()
+        except Exception as e:
+            logger.error(f"Failed to send Teams webhook for {name}: {e}")
+            return f"Failed to send message for {name}: {str(e)}"
+            
+        return f"Successfully sent birthday message for {name} to Teams."
+
     return [
         search_drive_items,
         resolve_sharepoint_link,
+        get_drive_item_download_url,
         get_word_document,
         get_excel_workbook_info,
         read_excel_range,
         write_excel_range,
         create_share_link,
+        send_teams_birthday_webhook,
     ]
