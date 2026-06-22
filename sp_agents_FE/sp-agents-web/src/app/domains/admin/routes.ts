@@ -26,6 +26,11 @@ const routes: Routes = [
         data: { pageTitle: 'Clients' },
       },
       {
+        path: 'records',
+        loadChildren: () => import('./modules/records/routes'),
+        data: { pageTitle: 'Records' },
+      },
+      {
         path: '404',
         pathMatch: 'full',
         loadComponent: () =>
