@@ -13,7 +13,7 @@ function isSelectable(agent: Agent): boolean {
   selector: 'agent-selector',
   imports: [MatButtonModule, MatIconModule, MatMenuModule],
   template: `
-    <button mat-stroked-button [matMenuTriggerFor]="agentMenu" class="gap-1">
+    <button type="button" mat-stroked-button [matMenuTriggerFor]="agentMenu" class="gap-1">
       <span class="text-sm font-medium">{{ currentAgentName() }}</span>
       <mat-icon class="text-base" svgIcon="chevron-down" />
     </button>
@@ -51,7 +51,7 @@ export class AgentSelector {
 
   readonly currentAgentName = () => {
     const id = this.selectedAgentId();
-    return this.agents().find((a) => a.id === id)?.name ?? 'Select agent';
+    return this.agents().find((a) => a.id === id)?.name ?? '--Select--';
   };
 
   readonly autoAgents = () => this.agents().filter((a) => a.id === 'auto');

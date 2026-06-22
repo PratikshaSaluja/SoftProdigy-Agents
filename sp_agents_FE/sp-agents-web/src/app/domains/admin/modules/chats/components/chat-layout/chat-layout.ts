@@ -42,8 +42,8 @@ import { StreamService } from '../../services/stream.service';
 import { ChatInput } from '../chat-input/chat-input';
 import { MessageThread } from '../message-thread/message-thread';
 
-/** Default selection: smart routing (backend picks Sheets / Asana / Client). */
-const DEFAULT_AGENT_ID = 'auto';
+/** Default selection: empty. */
+const DEFAULT_AGENT_ID = '';
 
 const AUTO_AGENT: Agent = {
   id: 'auto',
@@ -357,6 +357,7 @@ export class ChatLayout implements OnInit {
   ngOnInit(): void {
     this.destroyRef.onDestroy(() => this.conversationsListSub.unsubscribe());
 
+    /*
     this.clientSvc
       .list({ limit: 50 })
       .pipe(finalize(() => this.clientsLoading.set(false)))
@@ -368,6 +369,8 @@ export class ChatLayout implements OnInit {
         },
         error: () => this.clientsPicklist.set([]),
       });
+    */
+    this.clientsLoading.set(false);
 
     this.route.queryParamMap
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -379,25 +382,19 @@ export class ChatLayout implements OnInit {
       .subscribe({
         next: (agents) => {
           const sorted = [...agents]
-            .filter((a) => a.id !== 'auto')
+            .filter((a) => a.id !== 'auto' && a.id !== 'client_agent')
             .sort((a, b) => {
               const ao = a.sortOrder ?? 999;
               const bo = b.sortOrder ?? 999;
               if (ao !== bo) return ao - bo;
               return a.name.localeCompare(b.name);
             });
-          const merged = [AUTO_AGENT, ...sorted];
+          const merged = sorted;
           this.agents.set(merged);
           const sel = this.selectedAgentId();
           const current = merged.find((a) => a.id === sel);
           if (!current || current.disabled) {
-            const fallback =
-              merged.find((a) => a.id === DEFAULT_AGENT_ID && !a.disabled) ??
-              merged.find((a) => !a.disabled) ??
-              merged[0];
-            if (fallback) {
-              this.selectedAgentId.set(fallback.id);
-            }
+            this.selectedAgentId.set('');
           }
           this.tryApplyAgentFromQuery();
         },
@@ -491,7 +488,7 @@ export class ChatLayout implements OnInit {
     if (!agentId) return;
     const agent = this.agents().find((a) => a.id === agentId);
     if (!agent || agent.disabled) {
-      this.selectedAgentId.set(DEFAULT_AGENT_ID);
+      this.selectedAgentId.set('');
       return;
     }
     this.selectedAgentId.set(agentId);

@@ -22,18 +22,38 @@ class WorkflowRunner:
         self._invoker = invoker
         self._sub_agent_model_config = sub_agent_model_config
 
-    async def stream(self, user_input: str) -> AsyncIterator[dict]:
-        sub_agent_nodes, parents, _node_by_id, input_id = topo_sort_sub_agent_nodes(self._definition)
+    async def stream(
+        self,
+        user_input: str,
+        *,
+        target_node_id: str | None = None,
+    ) -> AsyncIterator[dict]:
+        sub_agent_nodes, parents, node_by_id, input_id = topo_sort_sub_agent_nodes(self._definition)
         node_outputs: dict[str, str] = {input_id: user_input}
         steps: list[dict[str, Any]] = []
 
-        for node in sub_agent_nodes:
+        if target_node_id:
+            node = node_by_id.get(target_node_id)
+            if not node or node.get("type") != "sub_agent":
+                yield {
+                    "type": "error",
+                    "message": f"Node '{target_node_id}' not found or is not a sub-agent node",
+                }
+                return
+            nodes_to_run = [node]
+        else:
+            nodes_to_run = sub_agent_nodes
+
+        for node in nodes_to_run:
             node_id = str(node["id"])
             sub_agent_id = str(node["sub_agent_id"])
             role = str(node.get("role") or "").strip()
-            upstream = parents.get(node_id) or [input_id]
-            parts = [node_outputs.get(pid, "") for pid in upstream]
-            current_input = "\n\n---\n\n".join(p for p in parts if p) or user_input
+            if target_node_id:
+                current_input = user_input
+            else:
+                upstream = parents.get(node_id) or [input_id]
+                parts = [node_outputs.get(pid, "") for pid in upstream]
+                current_input = "\n\n---\n\n".join(p for p in parts if p) or user_input
             task = f"{role}\n\n---\nInput:\n{current_input}" if role else current_input
 
             yield {
@@ -73,7 +93,10 @@ class WorkflowRunner:
                 "output": output,
             }
 
-        final_output = node_outputs.get(sub_agent_nodes[-1]["id"], user_input) if sub_agent_nodes else user_input
+        if target_node_id and nodes_to_run:
+            final_output = node_outputs.get(nodes_to_run[-1]["id"], user_input)
+        else:
+            final_output = node_outputs.get(sub_agent_nodes[-1]["id"], user_input) if sub_agent_nodes else user_input
         yield {
             "type": "done",
             "output": final_output,

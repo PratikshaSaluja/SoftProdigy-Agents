@@ -44,6 +44,7 @@ app.add_middleware(
         "Authorization",
         "X-Requested-With",
         "X-Google-Token",
+        "X-Microsoft-Token",
     ],
     expose_headers=["Cache-Control", "Content-Type"],
 )

@@ -97,7 +97,7 @@ export class WorkflowService {
     return this.http.delete<void>(`${this.base}/workflows/${encodeURIComponent(id)}`);
   }
 
-  execute(workflowId: string, input: string): Observable<WorkflowSseEvent> {
+  execute(workflowId: string, input: string, nodeId?: string): Observable<WorkflowSseEvent> {
     return new Observable<WorkflowSseEvent>((observer) => {
       const controller = new AbortController();
 
@@ -110,7 +110,10 @@ export class WorkflowService {
               'Content-Type': 'application/json',
               ...(token ? { Authorization: `Bearer ${token}` } : {}),
             },
-            body: JSON.stringify({ input }),
+            body: JSON.stringify({
+              input,
+              ...(nodeId ? { node_id: nodeId } : {}),
+            }),
             signal: controller.signal,
           }),
         )

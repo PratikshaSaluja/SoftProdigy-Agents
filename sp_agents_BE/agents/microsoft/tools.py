@@ -1,6 +1,8 @@
 import io
 import base64
 import logging
+import os
+import datetime
 import httpx
 from langchain_core.tools import tool
 
@@ -57,7 +59,7 @@ def make_tools(microsoft_access_token: str) -> list:
     async def search_drive_items(query: str) -> str:
         """Search the user's Microsoft OneDrive for files matching the query.
         
-        Returns document names, IDs, and MIME types. Use the ID with get_word_document or Excel tools.
+        Returns document names, item IDs, drive IDs, and MIME types. Use the item ID and drive ID with get_word_document or Excel tools.
         """
         q = (query or "").strip()
         if not q:
@@ -80,7 +82,7 @@ def make_tools(microsoft_access_token: str) -> list:
             return f"No OneDrive items found matching '{q}'."
             
         return "\n".join(
-            f"- {f.get('name', 'Unknown')} (id: {f['id']}) [type: {f.get('file', {}).get('mimeType', 'unknown')}]"
+            f"- {f.get('name', 'Unknown')} (item_id: {f['id']}, drive_id: {f.get('parentReference', {}).get('driveId', 'unknown')}) [type: {f.get('file', {}).get('mimeType', 'unknown')}]"
             for f in files
             if "file" in f
         )
@@ -89,7 +91,7 @@ def make_tools(microsoft_access_token: str) -> list:
     async def resolve_sharepoint_link(url: str) -> str:
         """Resolve a raw SharePoint or OneDrive sharing link into a Microsoft drive item ID.
         
-        Use this when the user pastes a raw web link to a document. Pass the returned ID to get_word_document or Excel tools.
+        Use this when the user pastes a raw web link to a document. Pass the returned item ID and drive ID to get_word_document or Excel tools.
         """
         link = (url or "").strip()
         if not link:
@@ -112,16 +114,43 @@ def make_tools(microsoft_access_token: str) -> list:
             
         item_id = data.get("id")
         name = data.get("name", "Unknown")
+        drive_id = data.get("parentReference", {}).get("driveId", "unknown")
         if not item_id:
             return "Could not extract an item ID from this link."
             
-        return f"Successfully resolved link. Name: {name}, Item ID: {item_id}"
+        return f"Successfully resolved link. Name: {name}, Item ID: {item_id}, Drive ID: {drive_id}"
 
     @tool
-    async def get_word_document(item_id: str) -> str:
-        """Download and return the text content of a Microsoft Word document (.docx) by its ID.
+    async def get_drive_item_download_url(drive_id: str, item_id: str) -> str:
+        """Get the direct download URL for a file in OneDrive/SharePoint.
         
-        Use IDs from search_drive_items. Long documents may be truncated.
+        This URL provides direct, pre-authenticated access to the raw file (like an image).
+        Use this to convert a OneDrive file into a direct image URL for the Teams webhook.
+        """
+        try:
+            logger.info("microsoft get_drive_item_download_url: item_id=%s", item_id)
+            async with httpx.AsyncClient() as client:
+                resp = await client.get(
+                    f"https://graph.microsoft.com/v1.0/drives/{drive_id}/items/{item_id}",
+                    headers=_headers,
+                    timeout=15,
+                )
+                resp.raise_for_status()
+                data = resp.json()
+        except httpx.HTTPStatusError as exc:
+            return _microsoft_error_message(exc, resource="Drive item")
+            
+        download_url = data.get("@microsoft.graph.downloadUrl")
+        if not download_url:
+            return "Could not find a download URL for this item."
+            
+        return download_url
+
+    @tool
+    async def get_word_document(drive_id: str, item_id: str) -> str:
+        """Download and return the text content of a Microsoft Word document (.docx) by its drive ID and item ID.
+        
+        Use IDs from search_drive_items or resolve_sharepoint_link. Long documents may be truncated.
         """
         if not docx:
             return "ERROR: python-docx library is not installed on the server."
@@ -135,7 +164,7 @@ def make_tools(microsoft_access_token: str) -> list:
             async with httpx.AsyncClient(follow_redirects=True) as client:
                 # 1. Get metadata
                 meta_resp = await client.get(
-                    f"https://graph.microsoft.com/v1.0/me/drive/items/{doc_id}",
+                    f"https://graph.microsoft.com/v1.0/drives/{drive_id}/items/{doc_id}",
                     headers=_headers,
                     timeout=15,
                 )
@@ -144,7 +173,7 @@ def make_tools(microsoft_access_token: str) -> list:
 
                 # 2. Get content
                 resp = await client.get(
-                    f"https://graph.microsoft.com/v1.0/me/drive/items/{doc_id}/content",
+                    f"https://graph.microsoft.com/v1.0/drives/{drive_id}/items/{doc_id}/content",
                     headers=_headers,
                     timeout=30,
                 )
@@ -171,7 +200,7 @@ def make_tools(microsoft_access_token: str) -> list:
         return header + text + note
 
     @tool
-    async def get_excel_workbook_info(item_id: str) -> str:
+    async def get_excel_workbook_info(drive_id: str, item_id: str) -> str:
         """Get metadata for an Excel spreadsheet: title and list of sheet names.
         
         Use this before reading to discover available sheet names.
@@ -181,7 +210,7 @@ def make_tools(microsoft_access_token: str) -> list:
             async with httpx.AsyncClient() as client:
                 # Get meta for name
                 meta_resp = await client.get(
-                    f"https://graph.microsoft.com/v1.0/me/drive/items/{item_id}",
+                    f"https://graph.microsoft.com/v1.0/drives/{drive_id}/items/{item_id}",
                     headers=_headers,
                     timeout=15,
                 )
@@ -190,7 +219,7 @@ def make_tools(microsoft_access_token: str) -> list:
 
                 # Get worksheets
                 ws_resp = await client.get(
-                    f"https://graph.microsoft.com/v1.0/me/drive/items/{item_id}/workbook/worksheets",
+                    f"https://graph.microsoft.com/v1.0/drives/{drive_id}/items/{item_id}/workbook/worksheets",
                     headers=_headers,
                     timeout=15,
                 )
@@ -206,7 +235,7 @@ def make_tools(microsoft_access_token: str) -> list:
         return f"Workbook: {title}\nSheets:\n{sheet_info}"
 
     @tool
-    async def read_excel_range(item_id: str, sheet_name: str, range_address: str) -> str:
+    async def read_excel_range(drive_id: str, item_id: str, sheet_name: str, range_address: str) -> str:
         """Read values from an Excel Sheet using A1 notation (e.g. 'A1:E20').
         
         Returns rows as tab-separated lines. First row is usually the header.
@@ -215,7 +244,7 @@ def make_tools(microsoft_access_token: str) -> list:
             logger.info("microsoft read_excel_range: item_id=%s sheet=%s range=%s", item_id, sheet_name, range_address)
             async with httpx.AsyncClient() as client:
                 resp = await client.get(
-                    f"https://graph.microsoft.com/v1.0/me/drive/items/{item_id}"
+                    f"https://graph.microsoft.com/v1.0/drives/{drive_id}/items/{item_id}"
                     f"/workbook/worksheets/{sheet_name}/range(address='{range_address}')",
                     headers=_headers,
                     timeout=15,
@@ -232,7 +261,7 @@ def make_tools(microsoft_access_token: str) -> list:
 
     @tool
     async def write_excel_range(
-        item_id: str, sheet_name: str, range_address: str, rows: list[list[str]]
+        drive_id: str, item_id: str, sheet_name: str, range_address: str, rows: list[list[str]]
     ) -> str:
         """Write values to an Excel Sheet range using A1 notation.
         
@@ -244,7 +273,7 @@ def make_tools(microsoft_access_token: str) -> list:
             logger.info("microsoft write_excel_range: item_id=%s sheet=%s range=%s", item_id, sheet_name, range_address)
             async with httpx.AsyncClient() as client:
                 resp = await client.patch(
-                    f"https://graph.microsoft.com/v1.0/me/drive/items/{item_id}"
+                    f"https://graph.microsoft.com/v1.0/drives/{drive_id}/items/{item_id}"
                     f"/workbook/worksheets/{sheet_name}/range(address='{range_address}')",
                     headers={**_headers, "Content-Type": "application/json"},
                     json=body,
@@ -257,84 +286,110 @@ def make_tools(microsoft_access_token: str) -> list:
         return f"Successfully wrote {len(rows)} rows to {sheet_name}!{range_address}."
 
     @tool
-    async def list_teams() -> str:
-        """List Microsoft Teams that the current user can access."""
+    async def create_share_link(drive_id: str, item_id: str) -> str:
+        """Create a public, anonymous sharing link (view only) for a document or image.
+        
+        Use this when you need to provide a public link to a file so that anyone can access it.
+        """
         try:
-            async with httpx.AsyncClient() as client:
-                resp = await client.get(
-                    "https://graph.microsoft.com/v1.0/me/joinedTeams",
-                    headers=_headers,
-                    timeout=15,
-                )
-                resp.raise_for_status()
-                rows = resp.json().get("value", [])
-        except httpx.HTTPStatusError as exc:
-            return _microsoft_error_message(exc, resource="Teams list")
-        if not rows:
-            return "No teams found for this user."
-        return "\n".join(f"- {r.get('displayName', 'Unknown')} (team_id: {r.get('id', '')})" for r in rows)
-
-    @tool
-    async def list_team_channels(team_id: str) -> str:
-        """List channels for a given Microsoft Team id."""
-        tid = (team_id or "").strip()
-        if not tid:
-            return "team_id is required."
-        try:
-            async with httpx.AsyncClient() as client:
-                resp = await client.get(
-                    f"https://graph.microsoft.com/v1.0/teams/{tid}/channels",
-                    headers=_headers,
-                    timeout=15,
-                )
-                resp.raise_for_status()
-                rows = resp.json().get("value", [])
-        except httpx.HTTPStatusError as exc:
-            return _microsoft_error_message(exc, resource="Teams channels")
-        if not rows:
-            return "No channels found for this team."
-        return "\n".join(f"- {r.get('displayName', 'Unknown')} (channel_id: {r.get('id', '')})" for r in rows)
-
-    @tool
-    async def post_channel_message(
-        team_id: str,
-        channel_id: str,
-        content: str,
-        image_url: str | None = None,
-    ) -> str:
-        """Post a message to a Microsoft Teams channel, optionally with an image URL."""
-        tid = (team_id or "").strip()
-        cid = (channel_id or "").strip()
-        text = (content or "").strip()
-        if not tid or not cid or not text:
-            return "team_id, channel_id, and content are required."
-        html = text
-        if image_url and image_url.strip():
-            url = image_url.strip()
-            html = f"{html}<br/><img src=\"{url}\" alt=\"image\" />"
-        body = {"body": {"contentType": "html", "content": html}}
-        try:
+            logger.info("microsoft create_share_link: item_id=%s", item_id)
             async with httpx.AsyncClient() as client:
                 resp = await client.post(
-                    f"https://graph.microsoft.com/v1.0/teams/{tid}/channels/{cid}/messages",
+                    f"https://graph.microsoft.com/v1.0/drives/{drive_id}/items/{item_id}/createLink",
                     headers={**_headers, "Content-Type": "application/json"},
-                    json=body,
-                    timeout=20,
+                    json={"type": "view", "scope": "anonymous"},
+                    timeout=15,
                 )
                 resp.raise_for_status()
                 data = resp.json()
         except httpx.HTTPStatusError as exc:
-            return _microsoft_error_message(exc, resource="Teams post message")
-        return f"Message posted successfully (message_id: {data.get('id', '')})."
+            return _microsoft_error_message(exc, resource="Share link creation")
+            
+        link = data.get("link", {}).get("webUrl")
+        if not link:
+            return "Failed to generate a public link."
+        return f"Public Link: {link}"
+
+    @tool
+    async def send_teams_birthday_webhook(name: str, date_of_birth: str, personalized_birthday_message: str, banner_url: str = "") -> str:
+        """Send a birthday message to the configured Microsoft Teams webhook.
+        
+        Use this tool to send a birthday message template.
+        Provide the person's name, date_of_birth (MUST be in YYYY-MM-DD format), a personalized_birthday_message (generate a unique, thoughtful, 3-4 line paragraph), and optionally a banner_url (image link).
+        The tool will automatically verify if the date_of_birth matches today's date. If it doesn't, it will skip sending.
+        """
+        try:
+            # Parse the date using the strict format required
+            dob_parsed = datetime.datetime.strptime(date_of_birth, "%Y-%m-%d")
+            today = datetime.datetime.now()
+            if dob_parsed.month != today.month or dob_parsed.day != today.day:
+                return f"Skipped: {name}'s birthday ({date_of_birth}) is not today."
+        except Exception as e:
+            logger.warning("Could not parse date of birth '%s' for %s: %s", date_of_birth, name, e)
+            return f"ERROR: Could not parse date of birth '{date_of_birth}'. Please provide it in exactly YYYY-MM-DD format."
+
+        webhook_url = os.environ.get("TEAMS_WEBHOOK_URL")
+        if not webhook_url:
+            return "ERROR: TEAMS_WEBHOOK_URL environment variable is not set."
+            
+        # The Teams workflow template requires an Adaptive Card payload
+        card_body = [
+            {
+                "type": "TextBlock",
+                "text": f"**Wishing you a very Happy Birthday {name}!** 🎉",
+                "weight": "Bolder",
+                "size": "Large",
+                "wrap": True
+            },
+            {
+                "type": "TextBlock",
+                "text": personalized_birthday_message,
+                "wrap": True,
+                "size": "Default",
+                "weight": "Default"
+            }
+        ]
+        
+        if banner_url and str(banner_url).strip():
+            card_body.append({
+                "type": "Image",
+                "url": str(banner_url).strip()
+            })
+
+        teams_payload = {
+            "type": "message",
+            "attachments": [
+                {
+                    "contentType": "application/vnd.microsoft.card.adaptive",
+                    "content": {
+                        "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+                        "type": "AdaptiveCard",
+                        "version": "1.2",
+                        "body": card_body
+                    }
+                }
+            ]
+        }
+
+        try:
+            logger.info("microsoft send_teams_birthday_webhook for: %s", name)
+            async with httpx.AsyncClient() as client:
+                response = await client.post(webhook_url, json=teams_payload, timeout=10.0)
+                response.raise_for_status()
+        except Exception as e:
+            logger.error(f"Failed to send Teams webhook for {name}: {e}")
+            return f"Failed to send message for {name}: {str(e)}"
+            
+        return f"Successfully sent birthday message for {name} to Teams."
 
     return [
         search_drive_items,
         resolve_sharepoint_link,
+        get_drive_item_download_url,
         get_word_document,
         get_excel_workbook_info,
         read_excel_range,
         write_excel_range,
-        list_teams,
-        list_team_channels,
-        post_channel_message,
+        create_share_link,
+        send_teams_birthday_webhook,
     ]

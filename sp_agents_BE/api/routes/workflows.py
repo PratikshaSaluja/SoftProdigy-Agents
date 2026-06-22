@@ -80,8 +80,10 @@ async def delete_workflow(
 async def _event_generator(
     runner: WorkflowRunner,
     user_input: str,
+    *,
+    target_node_id: str | None = None,
 ) -> AsyncIterator[str]:
-    async for event in runner.stream(user_input):
+    async for event in runner.stream(user_input, target_node_id=target_node_id):
         yield f"data: {_json.dumps(event)}\n\n"
 
 
@@ -147,7 +149,7 @@ async def execute_workflow(
     )
 
     return StreamingResponse(
-        _event_generator(runner, user_input),
+        _event_generator(runner, user_input, target_node_id=body.node_id),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )

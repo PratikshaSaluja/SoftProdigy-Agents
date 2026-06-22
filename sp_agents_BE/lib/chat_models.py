@@ -94,6 +94,7 @@ class UpdateWorkflowRequest(BaseModel):
 
 class ExecuteWorkflowRequest(BaseModel):
     input: str
+    node_id: str | None = None
     google_access_token: str | None = None
     microsoft_access_token: str | None = None
     canva_access_token: str | None = None

@@ -7,7 +7,7 @@ _log = logging.getLogger(__name__)
 
 # Agents that ``get_runner`` can instantiate (exclude unknown ids from catalog).
 _KNOWN_RUNNERS = frozenset(
-    {"sheets", "google_docs", "microsoft", "asana", "ghl", "semrush", "canva", "client_agent", "seo_brief"}
+    {"sheets", "google_docs", "asana", "ghl", "semrush", "client_agent", "seo_brief", "microsoft"}
 )
 
 
@@ -54,7 +54,7 @@ def _heuristic_route(
             return "sheets"
     if "microsoft" in allowed and has_microsoft:
         if re.search(
-            r"\b(microsoft|m365|onenote|onedrive|sharepoint|word|excel|teams|channel|post message)\b",
+            r"\b(sharepoint|onedrive|word doc|excel|spreadsheet|workbook)\b",
             m,
         ):
             return "microsoft"
@@ -163,6 +163,8 @@ async def _openai_route(
         f"- User has Google token for Sheets and Google Docs tools: {has_google}. If they need "
         f"Sheets, Docs, or Drive but this is false, pick `client_agent` (or another agent) — NOT "
         f"`sheets` or `google_docs`.\n"
+        f"- User has Microsoft token for OneDrive/SharePoint tools: {has_microsoft}. If they need "
+        f"SharePoint, Word, or Excel but this is false, do NOT pick `microsoft`.\n"
         f"- Asana API configured on server: {has_asana}. If they need Asana but this is false, do NOT pick "
         f"`asana`.\n"
         f"- User has Microsoft token for OneDrive/Excel/Teams tools: {has_microsoft}. If false, do NOT pick "
@@ -201,7 +203,7 @@ async def _openai_route(
     if aid in ("sheets", "google_docs") and not has_google:
         raise ValueError("router: google workspace agent without google token")
     if aid == "microsoft" and not has_microsoft:
-        raise ValueError("router: microsoft without token")
+        raise ValueError("router: microsoft agent without microsoft token")
     if aid == "asana" and not has_asana:
         raise ValueError("router: asana without token")
     if aid == "ghl" and not has_ghl:

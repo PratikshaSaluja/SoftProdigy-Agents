@@ -11,7 +11,7 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
-import { MatDialog, MatDialogModule } from '@angular/material/dialog';
+import { MatDialog, MatDialogModule, MAT_DIALOG_DATA } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
@@ -52,11 +52,11 @@ function newId(prefix: string): string {
   selector: 'workflow-run-dialog',
   imports: [FormsModule, MatDialogModule, MatFormFieldModule, MatInputModule, MatButtonModule],
   template: `
-    <h2 mat-dialog-title>Run workflow</h2>
+    <h2 mat-dialog-title>{{ data.title }}</h2>
     <div mat-dialog-content class="flex flex-col gap-3 pt-2">
       <mat-form-field appearance="outline" class="w-full">
-        <mat-label>Initial input</mat-label>
-        <textarea matInput rows="4" [(ngModel)]="inputText" placeholder="Enter the starting prompt..."></textarea>
+        <mat-label>{{ data.label }}</mat-label>
+        <textarea matInput rows="4" [(ngModel)]="inputText" [placeholder]="data.placeholder"></textarea>
       </mat-form-field>
     </div>
     <div mat-dialog-actions align="end">
@@ -68,7 +68,21 @@ function newId(prefix: string): string {
   `,
 })
 class WorkflowRunDialog {
-  inputText = '';
+  inputText: string;
+  data: { title: string; label: string; placeholder: string };
+
+  constructor() {
+    const config = inject<{ title?: string; label?: string; placeholder?: string; initialInput?: string }>(
+      MAT_DIALOG_DATA,
+      { optional: true },
+    );
+    this.data = {
+      title: config?.title ?? 'Run workflow',
+      label: config?.label ?? 'Initial input',
+      placeholder: config?.placeholder ?? 'Enter the starting prompt...',
+    };
+    this.inputText = config?.initialInput ?? '';
+  }
 }
 
 @Component({
@@ -104,6 +118,12 @@ class WorkflowRunDialog {
         }
         @if (runError()) {
           <span class="text-sm text-red-600">{{ runError() }}</span>
+        }
+        @if (running() && runningNodeLabel()) {
+          <span class="inline-flex items-center gap-1 rounded-full bg-sky-100 px-3 py-1 text-xs font-medium text-sky-700 dark:bg-sky-950 dark:text-sky-200">
+            <mat-progress-spinner mode="indeterminate" diameter="14" />
+            Running {{ runningNodeLabel() }}
+          </span>
         }
         <button mat-stroked-button type="button" (click)="save()" [disabled]="saving() || !workflow()">
           @if (saving()) {
@@ -240,6 +260,22 @@ class WorkflowRunDialog {
                     <pre class="mt-1 max-h-32 overflow-auto whitespace-pre-wrap rounded bg-neutral-100 p-2 text-xs text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300">{{ selectedNodeExecution()!.output }}</pre>
                   </div>
                 }
+                <button
+                  mat-stroked-button
+                  color="primary"
+                  type="button"
+                  (click)="runSelectedNode()"
+                  [disabled]="running() || !selectedNode()!.role?.trim()"
+                >
+                  @if (running() && runningNodeId() === selectedNodeId()) {
+                    <mat-progress-spinner mode="indeterminate" diameter="18" />
+                  } @else {
+                    <ng-container>
+                      <mat-icon class="icon-size-4" svgIcon="play" />
+                      Run this node
+                    </ng-container>
+                  }
+                </button>
                 <button mat-stroked-button color="warn" type="button" (click)="deleteSelectedNode()">
                   Delete node
                 </button>
@@ -297,6 +333,7 @@ export default class WorkflowEditor implements OnInit, OnDestroy {
   saving = signal(false);
   saveError = signal<string | null>(null);
   running = signal(false);
+  runningNodeId = signal<string | null>(null);
   runError = signal<string | null>(null);
   runOutput = signal<string | null>(null);
   stepOutputs = signal<
@@ -324,6 +361,12 @@ export default class WorkflowEditor implements OnInit, OnDestroy {
   });
 
   selectedNodeId = computed(() => this.selection.selectedNodeId());
+
+  runningNodeLabel = computed(() => {
+    const id = this.runningNodeId();
+    if (!id) return null;
+    return this.nodeLabel(this.graphNodes().find((n) => n.id === id));
+  });
 
   selectedNodeExecution = computed(() => {
     const nodeId = this.selectedNodeId();
@@ -520,41 +563,78 @@ export default class WorkflowEditor implements OnInit, OnDestroy {
     });
   }
 
-  private executeWorkflow(workflowId: string, input: string): void {
+  runSelectedNode(): void {
+    const node = this.selectedNode();
+    const wf = this.workflow();
+    if (!node || node.type !== 'sub_agent' || !wf) return;
+
+    const upstreamIds = this.graphEdges()
+      .filter((edge) => edge.target === node.id)
+      .map((edge) => edge.source);
+    const defaultInput = this.resolveNodeInput(upstreamIds);
+
+    this.syncPositionsFromCanvas();
+    const dialogRef = this.dialog.open(WorkflowRunDialog, {
+      width: '480px',
+      data: {
+        title: `Run ${node.label || 'node'}`,
+        label: 'Input for this node',
+        placeholder: 'Enter the text this sub-agent should process...',
+        initialInput: defaultInput,
+      },
+    });
+    dialogRef.afterClosed().subscribe((input: string | null) => {
+      if (!input) return;
+      this.executeWorkflow(wf.id, input, node.id);
+    });
+  }
+
+  private executeWorkflow(workflowId: string, input: string, targetNodeId?: string): void {
     this.syncPositionsFromCanvas();
     const definition = this.currentDefinition();
     this.running.set(true);
+    this.runningNodeId.set(null);
     this.runError.set(null);
-    this.runOutput.set(null);
-    this.stepOutputs.set([]);
     this.runInput.set(input);
-    this.nodeOutputsById.set({});
-    this.resetNodeStatuses();
+
+    if (targetNodeId) {
+      this.setNodeStatus(targetNodeId, 'idle');
+    } else {
+      this.runOutput.set(null);
+      this.stepOutputs.set([]);
+      this.nodeOutputsById.set({});
+      this.resetNodeStatuses();
+    }
 
     this.workflowService.update(workflowId, { definition }).subscribe({
       next: () => {
-        this.workflowService.execute(workflowId, input).subscribe({
-          next: (event) => this.handleRunEvent(event),
+        this.workflowService.execute(workflowId, input, targetNodeId).subscribe({
+          next: (event) => this.handleRunEvent(event, targetNodeId),
           error: (err: Error) => {
             this.runError.set(err.message ?? 'Workflow execution failed');
             this.running.set(false);
+            this.runningNodeId.set(null);
           },
           complete: () => {
             this.running.set(false);
+            this.runningNodeId.set(null);
           },
         });
       },
       error: (err: Error) => {
         this.runError.set(err.message ?? 'Failed to save workflow before run');
         this.running.set(false);
+        this.runningNodeId.set(null);
       },
     });
   }
 
-  private handleRunEvent(event: WorkflowSseEvent): void {
+  private handleRunEvent(event: WorkflowSseEvent, targetNodeId?: string): void {
     if (event.type === 'node_start') {
+      this.runningNodeId.set(event.node_id);
       this.setNodeStatus(event.node_id, 'running');
     } else if (event.type === 'node_complete') {
+      this.runningNodeId.set(null);
       this.setNodeStatus(event.node_id, 'done');
       const node = this.graphNodes().find((n) => n.id === event.node_id);
       const upstreamIds = this.graphEdges()
@@ -566,24 +646,31 @@ export default class WorkflowEditor implements OnInit, OnDestroy {
           : upstreamIds
               .map((id) => this.nodeLabel(this.graphNodes().find((n) => n.id === id)))
               .join(', ');
-      this.stepOutputs.update((steps) => [
-        ...steps,
-        {
-          nodeId: event.node_id,
-          label: node?.label || event.sub_agent_id,
-          input: this.resolveNodeInput(upstreamIds),
-          output: event.output,
-          stepIndex: steps.length + 1,
-          inputFromLabel,
-        },
-      ]);
+      const step = {
+        nodeId: event.node_id,
+        label: node?.label || event.sub_agent_id,
+        input: targetNodeId ? this.runInput() : this.resolveNodeInput(upstreamIds),
+        output: event.output,
+        stepIndex: 0,
+        inputFromLabel,
+      };
+      this.stepOutputs.update((steps) => {
+        const filtered = steps.filter((s) => s.nodeId !== event.node_id);
+        return [
+          ...filtered,
+          { ...step, stepIndex: targetNodeId ? filtered.length + 1 : steps.length + 1 },
+        ];
+      });
       this.nodeOutputsById.update((outputs) => ({ ...outputs, [event.node_id]: event.output }));
     } else if (event.type === 'node_error') {
+      this.runningNodeId.set(null);
       this.setNodeStatus(event.node_id, 'error');
     } else if (event.type === 'error') {
       this.runError.set(event.message);
     } else if (event.type === 'done') {
-      this.runOutput.set(event.output);
+      if (!targetNodeId) {
+        this.runOutput.set(event.output);
+      }
     }
   }
 

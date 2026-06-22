@@ -86,6 +86,7 @@ export const NAVIGATION: NavigationItem[] = [
       },
     ],
   },
+  /*
   {
     id: 'clients',
     label: 'Clients',
@@ -99,4 +100,5 @@ export const NAVIGATION: NavigationItem[] = [
       },
     ],
   },
+  */
 ];

@@ -96,15 +96,15 @@ import { ClientContextSelector } from '../client-context-selector/client-context
           }
         </div>
 
-        <button
-          type="submit"
-          mat-icon-button
-          class="shrink-0 self-stretch"
-          [disabled]="!text().trim() || disabled()"
-          matTooltip="Send"
-        >
-          <mat-icon svgIcon="send" />
-        </button>
+        <div class="flex shrink-0 self-stretch items-center" [matTooltip]="sendTooltip()">
+          <button
+            type="submit"
+            mat-icon-button
+            [disabled]="!text().trim() || disabled() || !selectedAgentId()"
+          >
+            <mat-icon svgIcon="send" />
+          </button>
+        </div>
       </div>
 
       @if (speech.isListening()) {
@@ -145,6 +145,15 @@ import { ClientContextSelector } from '../client-context-selector/client-context
           </button>
         </div>
       }
+
+      @if (validationError(); as err) {
+        <div
+          class="mt-1.5 flex items-center gap-1.5 px-1 text-xs font-medium text-red-500 dark:text-red-400"
+          role="alert"
+        >
+          <span class="min-w-0 flex-1">{{ err }}</span>
+        </div>
+      }
     </form>
   `,
 })
@@ -163,6 +172,7 @@ export class ChatInput {
   readonly selectedClientId = model<string | null>(null);
 
   readonly text = signal('');
+  readonly validationError = signal<string | null>(null);
 
   protected readonly speech = inject(SpeechService);
   private readonly destroyRef = inject(DestroyRef);
@@ -180,9 +190,22 @@ export class ChatInput {
     this.speech.stop();
   }
 
+  sendTooltip(): string {
+    if (this.disabled()) return 'Please wait...';
+    if (!this.selectedAgentId()) return 'Please select an agent first';
+    if (!this.text().trim()) return 'Type a message to send';
+    return 'Send';
+  }
+
   submit(): void {
+    if (!this.selectedAgentId()) {
+      this.validationError.set('Please select an agent to send your message.');
+      setTimeout(() => this.validationError.set(null), 3000);
+      return;
+    }
     const value = this.text().trim();
     if (!value || this.disabled()) return;
+    this.validationError.set(null);
     this.send.emit(value);
     this.text.set('');
   }
