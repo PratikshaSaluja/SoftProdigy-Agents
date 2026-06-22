@@ -205,6 +205,14 @@ async def delete_conversation(
     await repo.delete_conversation(conversation_id)
 
 
+@router.delete("/conversations", status_code=204)
+async def delete_all_conversations(
+    uid: str = Depends(get_current_user),
+) -> None:
+    repo = ChatRepo()
+    await repo.delete_all_conversations(uid)
+
+
 # ---------------------------------------------------------------------------
 # Messages
 # ---------------------------------------------------------------------------
