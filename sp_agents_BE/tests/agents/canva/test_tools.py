@@ -7,7 +7,12 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import httpx
 import pytest
 
-from agents.canva.tools import make_tools, normalize_canva_access_token
+from agents.canva.tools import (
+    _build_autofill_data_from_brief,
+    _infer_template_query,
+    make_tools,
+    normalize_canva_access_token,
+)
 
 
 @pytest.mark.parametrize(
@@ -23,6 +28,92 @@ from agents.canva.tools import make_tools, normalize_canva_access_token
 )
 def test_normalize_canva_access_token(raw: str, expected: str) -> None:
     assert normalize_canva_access_token(raw) == expected
+
+
+def test_infer_template_query_birthday() -> None:
+    assert _infer_template_query("happy birthday vivek with greeting", "") == "birthday"
+
+
+def test_build_autofill_data_maps_headline_and_body() -> None:
+    dataset = {
+        "hero_headline": {"type": "text"},
+        "greeting_message": {"type": "text"},
+        "logo_image": {"type": "image"},
+    }
+    data = _build_autofill_data_from_brief(
+        dataset,
+        brief="Happy birthday Vivek! Wishing you a playful year ahead.",
+        title="Happy Birthday Vivek",
+    )
+    assert data["hero_headline"]["text"] == "Happy Birthday Vivek"
+    assert "Vivek" in data["greeting_message"]["text"]
+    assert "logo_image" not in data
+
+
+@pytest.mark.asyncio
+async def test_create_design_from_brief_autofills_template() -> None:
+    tools = make_tools("token")
+    t = _tool_by_name(tools, "create_design_from_brief")
+
+    list_payload = {"items": [{"id": "BT1", "title": "Birthday Card"}]}
+    dataset_payload = {"dataset": {"headline": {"type": "text"}, "message": {"type": "text"}}}
+    post_autofill = {"job": {"id": "job-1"}}
+    job_success = {
+        "job": {
+            "id": "job-1",
+            "status": "success",
+            "result": {
+                "design": {
+                    "id": "DA999",
+                    "title": "Happy Birthday Vivek",
+                    "urls": {"edit_url": "https://canva.com/edit/DA999"},
+                }
+            },
+        }
+    }
+
+    client = AsyncMock()
+    client.get = AsyncMock(
+        side_effect=[
+            MagicMock(
+                raise_for_status=MagicMock(),
+                json=MagicMock(return_value=list_payload),
+            ),
+            MagicMock(
+                raise_for_status=MagicMock(),
+                json=MagicMock(return_value=dataset_payload),
+            ),
+            MagicMock(
+                raise_for_status=MagicMock(),
+                json=MagicMock(return_value=job_success),
+            ),
+        ]
+    )
+    client.post = AsyncMock(
+        return_value=MagicMock(
+            raise_for_status=MagicMock(),
+            json=MagicMock(return_value=post_autofill),
+        )
+    )
+    cm = MagicMock()
+    cm.__aenter__ = AsyncMock(return_value=client)
+    cm.__aexit__ = AsyncMock(return_value=None)
+
+    with patch("agents.canva.tools.httpx.AsyncClient", return_value=cm), patch(
+        "agents.canva.tools.asyncio.sleep", new_callable=AsyncMock
+    ):
+        out = await t.ainvoke(
+            {
+                "brief": 'create design showing "happy birthday vivek" and a playful greeting',
+                "title": "Happy Birthday Vivek",
+            }
+        )
+
+    assert "Design created from brand template" in out
+    assert "DA999" in out
+    assert "headline" in out
+    autofill_body = client.post.await_args.kwargs["json"]
+    assert autofill_body["data"]["headline"]["text"] == "Happy Birthday Vivek"
 
 
 def _fake_client(*, get_payload=None, post_payload=None, get_side_effect=None):

@@ -19,6 +19,22 @@ EXPORT_FORMATS = frozenset({"pdf", "png", "jpg", "gif", "pptx", "mp4", "csv"})
 POLL_INTERVAL_SEC = 2.0
 POLL_TIMEOUT_SEC = 60.0
 
+_HEADLINE_FIELD_KEYS = ("headline", "title", "heading", "hero", "main", "name", "banner")
+_BODY_FIELD_KEYS = ("body", "sub", "message", "greeting", "description", "caption", "text", "copy", "wish")
+_TEMPLATE_QUERY_KEYWORDS = (
+    "birthday",
+    "greeting",
+    "invitation",
+    "poster",
+    "card",
+    "social",
+    "instagram",
+    "flyer",
+    "celebration",
+    "party",
+    "announcement",
+)
+
 
 def normalize_canva_access_token(raw: str) -> str:
     """Strip accidental ``Bearer `` prefix from env or pasted header values."""
@@ -104,6 +120,164 @@ async def _poll_job(
     raise TimeoutError(f"{label} timed out after {int(POLL_TIMEOUT_SEC)}s")
 
 
+def _infer_template_query(brief: str, template_query: str) -> str:
+    explicit = (template_query or "").strip()
+    if explicit:
+        return explicit
+    brief_lower = (brief or "").lower()
+    for keyword in _TEMPLATE_QUERY_KEYWORDS:
+        if keyword in brief_lower:
+            return keyword
+    words = [w for w in brief.split() if w.strip()]
+    return " ".join(words[:4]) if words else "greeting"
+
+
+def _build_autofill_data_from_brief(
+    dataset: dict[str, Any],
+    *,
+    brief: str,
+    title: str,
+) -> dict[str, Any]:
+    """Map brand-template text fields from a natural-language brief."""
+    brief = (brief or "").strip()
+    title = (title or "").strip()
+    if not brief and not title:
+        return {}
+
+    primary = title or brief
+    secondary = brief if title and title.lower() not in brief.lower() else ""
+
+    text_fields = [
+        name
+        for name, field_def in dataset.items()
+        if (field_def or {}).get("type") == "text"
+    ]
+    if not text_fields:
+        return {}
+
+    data: dict[str, Any] = {}
+    headline_assigned = False
+    body_assigned = False
+
+    for name in text_fields:
+        normalized = name.lower().replace("-", "_").replace(" ", "_")
+        if not headline_assigned and any(key in normalized for key in _HEADLINE_FIELD_KEYS):
+            data[name] = {"type": "text", "text": primary[:2000]}
+            headline_assigned = True
+        elif not body_assigned and any(key in normalized for key in _BODY_FIELD_KEYS):
+            data[name] = {"type": "text", "text": (secondary or brief or primary)[:2000]}
+            body_assigned = True
+
+    for name in text_fields:
+        if name in data:
+            continue
+        if not headline_assigned:
+            data[name] = {"type": "text", "text": primary[:2000]}
+            headline_assigned = True
+        elif not body_assigned:
+            data[name] = {"type": "text", "text": (secondary or brief or primary)[:2000]}
+            body_assigned = True
+        else:
+            data[name] = {"type": "text", "text": brief[:2000]}
+
+    return data
+
+
+async def _list_brand_template_items(
+    client: httpx.AsyncClient,
+    *,
+    headers: dict[str, str],
+    query: str,
+    limit: int = 10,
+) -> list[dict[str, Any]]:
+    params: dict[str, Any] = {
+        "limit": min(max(limit, 1), 50),
+        "dataset": "non_empty",
+    }
+    q = (query or "").strip()
+    if q:
+        params["query"] = q
+    resp = await client.get(
+        f"{CANVA_API_BASE}/brand-templates",
+        headers=headers,
+        params=params,
+        timeout=30,
+    )
+    resp.raise_for_status()
+    return resp.json().get("items") or []
+
+
+async def _get_brand_template_dataset_map(
+    client: httpx.AsyncClient,
+    *,
+    headers: dict[str, str],
+    brand_template_id: str,
+) -> dict[str, Any]:
+    resp = await client.get(
+        f"{CANVA_API_BASE}/brand-templates/{brand_template_id}/dataset",
+        headers=headers,
+        timeout=30,
+    )
+    resp.raise_for_status()
+    return resp.json().get("dataset") or {}
+
+
+async def _run_autofill_job(
+    client: httpx.AsyncClient,
+    *,
+    headers: dict[str, str],
+    brand_template_id: str,
+    data: dict[str, Any],
+    title: str,
+) -> dict[str, Any]:
+    body: dict[str, Any] = {
+        "brand_template_id": brand_template_id,
+        "data": data,
+    }
+    if title.strip():
+        body["title"] = title.strip()
+    resp = await client.post(
+        f"{CANVA_API_BASE}/autofills",
+        headers=headers,
+        json=body,
+        timeout=30,
+    )
+    resp.raise_for_status()
+    job_id = (resp.json().get("job") or {}).get("id")
+    if not job_id:
+        raise RuntimeError("Autofill job started but no job id was returned.")
+    job = await _poll_job(
+        client,
+        headers=headers,
+        get_url=f"{CANVA_API_BASE}/autofills/{job_id}",
+        label="Autofill job",
+    )
+    return job
+
+
+async def _create_design_from_brand_template_copy(
+    client: httpx.AsyncClient,
+    *,
+    headers: dict[str, str],
+    brand_template_id: str,
+    title: str,
+) -> dict[str, Any]:
+    body: dict[str, Any] = {
+        "type": "brand_template",
+        "brand_template_id": brand_template_id,
+    }
+    if title.strip():
+        body["title"] = title.strip()
+    resp = await client.post(
+        f"{CANVA_API_BASE}/designs",
+        headers=headers,
+        json=body,
+        timeout=30,
+    )
+    resp.raise_for_status()
+    return resp.json().get("design") or {}
+
+
 def make_tools(
     canva_access_token: str,
     *,
@@ -115,13 +289,129 @@ def make_tools(
     brand_kit_note = (default_brand_kit_id or "").strip()
 
     @tool
+    async def create_design_from_brief(
+        brief: str,
+        title: str = "",
+        template_query: str = "",
+    ) -> str:
+        """Create a design with visible text/content from the user's request (preferred for greetings, posters, cards).
+
+        Searches brand templates, autofills text fields from `brief`, and returns an editable design.
+        Use this instead of `create_design` when the user wants specific words, messages, or themed visuals.
+
+        Args:
+            brief: What the design should say/show, e.g. 'Happy birthday Vivek with a playful greeting'.
+            title: Optional design title (defaults to a short summary of the brief).
+            template_query: Optional search terms for picking a template (e.g. 'birthday', 'greeting').
+        """
+        text = (brief or "").strip()
+        if not text:
+            return "Provide a non-empty brief describing what the design should contain."
+
+        design_title = (title or "").strip() or text[:80]
+        search_query = _infer_template_query(text, template_query)
+
+        try:
+            async with httpx.AsyncClient() as client:
+                templates = await _list_brand_template_items(
+                    client, headers=headers, query=search_query, limit=10
+                )
+                if not templates and search_query:
+                    templates = await _list_brand_template_items(
+                        client, headers=headers, query="", limit=10
+                    )
+
+                if not templates:
+                    return (
+                        "No brand templates with autofill fields were found in your Canva account. "
+                        "The Connect API cannot add text to a blank canvas — create or publish brand "
+                        "templates in Canva (Brand Kit / templates with data fields), then try again."
+                    )
+
+                errors: list[str] = []
+                for template in templates[:5]:
+                    tid = str(template.get("id") or "").strip()
+                    template_title = str(template.get("title") or "Template")
+                    if not tid:
+                        continue
+
+                    try:
+                        dataset = await _get_brand_template_dataset_map(
+                            client, headers=headers, brand_template_id=tid
+                        )
+                    except httpx.HTTPStatusError as exc:
+                        errors.append(f"{template_title}: {_canva_error_message(exc)}")
+                        continue
+
+                    autofill_data = _build_autofill_data_from_brief(
+                        dataset, brief=text, title=design_title
+                    )
+
+                    if autofill_data:
+                        try:
+                            job = await _run_autofill_job(
+                                client,
+                                headers=headers,
+                                brand_template_id=tid,
+                                data=autofill_data,
+                                title=design_title,
+                            )
+                            design = (job.get("result") or {}).get("design") or {}
+                            if design:
+                                filled = ", ".join(f"`{k}`" for k in autofill_data)
+                                return (
+                                    f"Design created from brand template **{template_title}** "
+                                    f"(autofilled fields: {filled}).\n\n"
+                                    f"{_format_design_summary(design)}"
+                                )
+                        except (httpx.HTTPStatusError, TimeoutError, RuntimeError) as exc:
+                            msg = (
+                                _canva_error_message(exc)
+                                if isinstance(exc, httpx.HTTPStatusError)
+                                else str(exc)
+                            )
+                            errors.append(f"{template_title} autofill: {msg}")
+                            continue
+
+                    try:
+                        design = await _create_design_from_brand_template_copy(
+                            client,
+                            headers=headers,
+                            brand_template_id=tid,
+                            title=design_title,
+                        )
+                        if design:
+                            return (
+                                f"Design created from brand template **{template_title}**. "
+                                "This template had no text autofill fields, so layout/background "
+                                "come from the template — add or edit text in Canva using the edit link.\n\n"
+                                f"{_format_design_summary(design)}"
+                            )
+                    except httpx.HTTPStatusError as exc:
+                        errors.append(f"{template_title}: {_canva_error_message(exc)}")
+
+        except httpx.HTTPStatusError as exc:
+            return _canva_error_message(exc, resource="brand templates")
+
+        detail = "\n".join(f"- {e}" for e in errors[:5])
+        return (
+            "Could not create a populated design from brand templates. "
+            f"Tried query '{search_query}'."
+            + (f"\n\nDetails:\n{detail}" if detail else "")
+        )
+
+    @tool
     async def create_design(
         title: str,
         design_type: str = "presentation",
         width: int | None = None,
         height: int | None = None,
     ) -> str:
-        """Create a new blank Canva design.
+        """Create a new **blank** Canva canvas (no text, images, or layout).
+
+        Only use when the user explicitly wants an empty design to edit manually.
+        For greetings, posters, birthday cards, or any specific message/visual, use
+        `create_design_from_brief` instead.
 
         Args:
             title: Design title (required).
@@ -163,7 +453,10 @@ def make_tools(
         except httpx.HTTPStatusError as exc:
             return _canva_error_message(exc, resource="design")
 
-        return f"Design created successfully.\n\n{_format_design_summary(design)}"
+        return (
+            f"Design created successfully.\n\n{_format_design_summary(design)}\n\n"
+            "Note: This is a blank canvas — open the edit URL to add text and visuals."
+        )
 
     @tool
     async def create_design_from_brand_template(
@@ -462,6 +755,7 @@ def make_tools(
         return "\n".join(lines)
 
     return [
+        create_design_from_brief,
         create_design,
         create_design_from_brand_template,
         list_designs,
