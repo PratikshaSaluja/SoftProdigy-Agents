@@ -166,12 +166,16 @@ class WorkflowRunDialog {
             </vflow>
           </div>
 
-          <!-- Properties -->
-          <aside class="w-72 shrink-0 overflow-y-auto border-l border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900">
-            <p class="mb-3 text-xs font-semibold uppercase tracking-wide text-neutral-500">Properties</p>
-            @if (!selectedNode()) {
-              <p class="text-sm text-neutral-500">Select a node to edit its properties.</p>
-            } @else if (selectedNode()!.type === 'input') {
+          @if (selectedNode()) {
+            <!-- Properties -->
+            <aside class="w-72 min-w-72 max-w-72 shrink-0 overflow-y-auto border-l border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900">
+              <div class="mb-3 flex items-center justify-between">
+                <p class="text-xs font-semibold uppercase tracking-wide text-neutral-500">Properties</p>
+                <button mat-button type="button" class="text-xs" (click)="closeDetailsPanel()">
+                  Close panel
+                </button>
+              </div>
+              @if (selectedNode()!.type === 'input') {
               <mat-form-field appearance="outline" class="w-full">
                 <mat-label>Label</mat-label>
                 <input matInput [ngModel]="selectedNode()!.label" (ngModelChange)="updateSelectedNode({ label: $event })" />
@@ -193,11 +197,11 @@ class WorkflowRunDialog {
                   Text entered when you click Run is passed to connected sub-agents.
                 </p>
               </div>
-            } @else {
+              } @else {
               <div class="flex flex-col gap-3">
                 <div>
                   <p class="text-xs text-neutral-500">Sub-agent</p>
-                  <p class="text-sm font-medium">{{ selectedNode()!.label || selectedNode()!.subAgentId }}</p>
+                  <p class="text-sm font-medium break-words">{{ selectedNode()!.label || selectedNode()!.subAgentId }}</p>
                 </div>
                 <div class="rounded-lg border border-sky-200 bg-sky-50 p-3 dark:border-sky-900 dark:bg-sky-950/30">
                   <p class="text-xs font-medium text-sky-700 dark:text-sky-300">Receives input from</p>
@@ -227,42 +231,52 @@ class WorkflowRunDialog {
                   ></textarea>
                   <mat-hint>The upstream node's output is passed in automatically at run time.</mat-hint>
                 </mat-form-field>
+                @if (selectedNodeExecution()) {
+                  <div class="rounded-lg border border-neutral-200 p-3 dark:border-neutral-700">
+                    <p class="text-xs font-semibold uppercase tracking-wide text-neutral-500">Last execution</p>
+                    <p class="mt-2 text-xs font-medium text-neutral-600 dark:text-neutral-300">Input</p>
+                    <pre class="mt-1 max-h-32 overflow-auto whitespace-pre-wrap rounded bg-neutral-100 p-2 text-xs text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300">{{ selectedNodeExecution()!.input }}</pre>
+                    <p class="mt-3 text-xs font-medium text-neutral-600 dark:text-neutral-300">Output</p>
+                    <pre class="mt-1 max-h-32 overflow-auto whitespace-pre-wrap rounded bg-neutral-100 p-2 text-xs text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300">{{ selectedNodeExecution()!.output }}</pre>
+                  </div>
+                }
                 <button mat-stroked-button color="warn" type="button" (click)="deleteSelectedNode()">
                   Delete node
                 </button>
               </div>
-            }
+              }
 
-            @if (runOutput()) {
-              <div class="mt-6 border-t border-neutral-200 pt-4 dark:border-neutral-700">
-                <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">Final output</p>
-                <pre class="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-neutral-100 p-3 text-xs dark:bg-neutral-800">{{ runOutput() }}</pre>
-              </div>
-            }
-            @if (stepOutputs().length > 0) {
-              <div class="mt-4">
-                <p class="mb-1 text-xs font-semibold uppercase tracking-wide text-neutral-500">Step outputs</p>
-                <p class="mb-2 text-xs text-neutral-500">
-                  Expand each step to verify the output passed to the next node.
-                </p>
-                @for (step of stepOutputs(); track step.nodeId) {
-                  <details
-                    class="mb-2 rounded-lg border border-neutral-200 p-2 dark:border-neutral-700"
-                    [open]="step.nodeId === selectedNodeId()"
-                  >
-                    <summary class="cursor-pointer text-xs font-medium">
-                      Step {{ step.stepIndex }}: {{ step.label }}
-                    </summary>
-                    <p class="mt-2 text-xs text-neutral-500">
-                      Input from:
-                      <span class="font-medium text-neutral-700 dark:text-neutral-300">{{ step.inputFromLabel }}</span>
-                    </p>
-                    <pre class="mt-2 max-h-32 overflow-auto whitespace-pre-wrap rounded bg-neutral-100 p-2 text-xs text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400">{{ step.output }}</pre>
-                  </details>
-                }
-              </div>
-            }
-          </aside>
+              @if (runOutput()) {
+                <div class="mt-6 border-t border-neutral-200 pt-4 dark:border-neutral-700">
+                  <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">Final output</p>
+                  <pre class="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-neutral-100 p-3 text-xs dark:bg-neutral-800">{{ runOutput() }}</pre>
+                </div>
+              }
+              @if (stepOutputs().length > 0) {
+                <div class="mt-4">
+                  <p class="mb-1 text-xs font-semibold uppercase tracking-wide text-neutral-500">Step outputs</p>
+                  <p class="mb-2 text-xs text-neutral-500">
+                    Expand each step to verify the output passed to the next node.
+                  </p>
+                  @for (step of stepOutputs(); track step.nodeId) {
+                    <details
+                      class="mb-2 rounded-lg border border-neutral-200 p-2 dark:border-neutral-700"
+                      [open]="step.nodeId === selectedNodeId()"
+                    >
+                      <summary class="cursor-pointer text-xs font-medium">
+                        Step {{ step.stepIndex }}: {{ step.label }}
+                      </summary>
+                      <p class="mt-2 text-xs text-neutral-500">
+                        Input from:
+                        <span class="font-medium text-neutral-700 dark:text-neutral-300">{{ step.inputFromLabel }}</span>
+                      </p>
+                      <pre class="mt-2 max-h-32 overflow-auto whitespace-pre-wrap rounded bg-neutral-100 p-2 text-xs text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400">{{ step.output }}</pre>
+                    </details>
+                  }
+                </div>
+              }
+            </aside>
+          }
         </div>
       }
     </div>
@@ -289,11 +303,14 @@ export default class WorkflowEditor implements OnInit, OnDestroy {
     {
       nodeId: string;
       label: string;
+      input: string;
       output: string;
       stepIndex: number;
       inputFromLabel: string;
     }[]
   >([]);
+  runInput = signal('');
+  nodeOutputsById = signal<Record<string, string>>({});
 
   subAgents = signal<Agent[]>([]);
   graphNodes = signal<WorkflowDefinitionNode[]>([]);
@@ -307,6 +324,12 @@ export default class WorkflowEditor implements OnInit, OnDestroy {
   });
 
   selectedNodeId = computed(() => this.selection.selectedNodeId());
+
+  selectedNodeExecution = computed(() => {
+    const nodeId = this.selectedNodeId();
+    if (!nodeId) return null;
+    return this.stepOutputs().find((step) => step.nodeId === nodeId) ?? null;
+  });
 
   selectedUpstreamLabels = computed(() => {
     const node = this.selectedNode();
@@ -391,12 +414,19 @@ export default class WorkflowEditor implements OnInit, OnDestroy {
       this.buildVflowNode(node, 'idle'),
     ]);
     this.selection.select(id);
+    this.selection.pinSubAgent(id);
   }
 
   onNodeSelectChange(changes: import('ngx-vflow').NodeSelectedChange[]): void {
     for (const change of changes) {
       if (change.selected) {
         this.selection.select(change.id);
+        const node = this.graphNodes().find((n) => n.id === change.id);
+        if (node?.type === 'sub_agent') {
+          this.selection.pinSubAgent(change.id);
+        }
+      } else if (this.selection.selectedNodeId() === change.id) {
+        this.selection.clear();
       }
     }
   }
@@ -423,7 +453,7 @@ export default class WorkflowEditor implements OnInit, OnDestroy {
   }
 
   updateSelectedNode(patch: Partial<WorkflowDefinitionNode>): void {
-    const id = this.selection.selectedNodeId();
+    const id = this.selectedNodeId();
     if (!id) return;
     this.graphNodes.update((nodes) =>
       nodes.map((n) => (n.id === id ? { ...n, ...patch } : n)),
@@ -438,7 +468,7 @@ export default class WorkflowEditor implements OnInit, OnDestroy {
   }
 
   deleteSelectedNode(): void {
-    const id = this.selection.selectedNodeId();
+    const id = this.selectedNodeId();
     if (!id) return;
     const node = this.graphNodes().find((n) => n.id === id);
     if (!node || node.type === 'input') return;
@@ -447,6 +477,17 @@ export default class WorkflowEditor implements OnInit, OnDestroy {
     this.vflowNodes.update((nodes) => nodes.filter((n) => n.id !== id));
     this.vflowEdges.update((edges) => edges.filter((e) => e.source !== id && e.target !== id));
     this.selection.clear();
+    if (this.selection.selectedSubAgentNodeId() === id) {
+      this.selection.clearPinnedSubAgent();
+    }
+  }
+
+  clearSelectedNode(): void {
+    this.selection.clear();
+  }
+
+  closeDetailsPanel(): void {
+    this.selection.closeDetailsPanel();
   }
 
   save(): void {
@@ -486,6 +527,8 @@ export default class WorkflowEditor implements OnInit, OnDestroy {
     this.runError.set(null);
     this.runOutput.set(null);
     this.stepOutputs.set([]);
+    this.runInput.set(input);
+    this.nodeOutputsById.set({});
     this.resetNodeStatuses();
 
     this.workflowService.update(workflowId, { definition }).subscribe({
@@ -509,37 +552,39 @@ export default class WorkflowEditor implements OnInit, OnDestroy {
   }
 
   private handleRunEvent(event: WorkflowSseEvent): void {
-        if (event.type === 'node_start') {
-          this.setNodeStatus(event.node_id, 'running');
-        } else if (event.type === 'node_complete') {
-          this.setNodeStatus(event.node_id, 'done');
-          const node = this.graphNodes().find((n) => n.id === event.node_id);
-          const upstreamIds = this.graphEdges()
-            .filter((edge) => edge.target === event.node_id)
-            .map((edge) => edge.source);
-          const inputFromLabel =
-            upstreamIds.length === 0
-              ? 'Run dialog (no upstream connection)'
-              : upstreamIds
-                  .map((id) => this.nodeLabel(this.graphNodes().find((n) => n.id === id)))
-                  .join(', ');
-          this.stepOutputs.update((steps) => [
-            ...steps,
-            {
-              nodeId: event.node_id,
-              label: node?.label || event.sub_agent_id,
-              output: event.output,
-              stepIndex: steps.length + 1,
-              inputFromLabel,
-            },
-          ]);
-        } else if (event.type === 'node_error') {
-          this.setNodeStatus(event.node_id, 'error');
-        } else if (event.type === 'error') {
-          this.runError.set(event.message);
-        } else if (event.type === 'done') {
-          this.runOutput.set(event.output);
-        }
+    if (event.type === 'node_start') {
+      this.setNodeStatus(event.node_id, 'running');
+    } else if (event.type === 'node_complete') {
+      this.setNodeStatus(event.node_id, 'done');
+      const node = this.graphNodes().find((n) => n.id === event.node_id);
+      const upstreamIds = this.graphEdges()
+        .filter((edge) => edge.target === event.node_id)
+        .map((edge) => edge.source);
+      const inputFromLabel =
+        upstreamIds.length === 0
+          ? 'Run dialog (no upstream connection)'
+          : upstreamIds
+              .map((id) => this.nodeLabel(this.graphNodes().find((n) => n.id === id)))
+              .join(', ');
+      this.stepOutputs.update((steps) => [
+        ...steps,
+        {
+          nodeId: event.node_id,
+          label: node?.label || event.sub_agent_id,
+          input: this.resolveNodeInput(upstreamIds),
+          output: event.output,
+          stepIndex: steps.length + 1,
+          inputFromLabel,
+        },
+      ]);
+      this.nodeOutputsById.update((outputs) => ({ ...outputs, [event.node_id]: event.output }));
+    } else if (event.type === 'node_error') {
+      this.setNodeStatus(event.node_id, 'error');
+    } else if (event.type === 'error') {
+      this.runError.set(event.message);
+    } else if (event.type === 'done') {
+      this.runOutput.set(event.output);
+    }
   }
 
   private nodeLabel(node: WorkflowDefinitionNode | undefined): string {
@@ -623,6 +668,13 @@ export default class WorkflowEditor implements OnInit, OnDestroy {
     for (const n of this.graphNodes()) {
       this.setNodeStatus(n.id, 'idle');
     }
+  }
+
+  private resolveNodeInput(upstreamIds: string[]): string {
+    const outputs = this.nodeOutputsById();
+    if (upstreamIds.length === 0) return this.runInput();
+    const input = upstreamIds.map((id) => outputs[id]).filter(Boolean).join('\n\n---\n\n');
+    return input || this.runInput();
   }
 
   private setNodeStatus(nodeId: string, status: WorkflowNodeStatus): void {

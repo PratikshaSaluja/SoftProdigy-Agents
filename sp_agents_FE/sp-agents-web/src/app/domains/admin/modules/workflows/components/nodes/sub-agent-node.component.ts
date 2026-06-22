@@ -17,7 +17,7 @@ export type SubAgentNodeData = {
   template: `
     <div
       selectable
-      class="min-w-[200px] cursor-pointer rounded-lg border-2 bg-white px-4 py-3 shadow-md dark:bg-neutral-900"
+      class="w-[220px] cursor-pointer rounded-lg border-2 bg-white px-4 py-3 shadow-md dark:bg-neutral-900"
       (click)="onSelect()"
       [class.border-sky-500]="selected()"
       [class.border-neutral-200]="!selected()"
@@ -31,7 +31,7 @@ export type SubAgentNodeData = {
       <div class="text-[10px] font-semibold uppercase tracking-wide text-sky-600 dark:text-sky-400">
         Sub-agent
       </div>
-      <div class="mt-1 text-sm font-medium text-neutral-900 dark:text-neutral-100">
+      <div class="mt-1 truncate text-sm font-medium text-neutral-900 dark:text-neutral-100">
         {{ data()?.label || data()?.subAgentId }}
       </div>
       @if (data()?.role) {

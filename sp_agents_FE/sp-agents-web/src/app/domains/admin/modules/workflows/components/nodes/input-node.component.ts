@@ -15,7 +15,7 @@ export type InputNodeData = {
   template: `
     <div
       selectable
-      class="min-w-[180px] cursor-pointer rounded-lg border-2 bg-white px-4 py-3 shadow-md dark:bg-neutral-900"
+      class="w-[220px] cursor-pointer rounded-lg border-2 bg-white px-4 py-3 shadow-md dark:bg-neutral-900"
       (click)="onSelect()"
       [class.border-violet-500]="selected()"
       [class.border-neutral-200]="!selected()"
@@ -28,7 +28,7 @@ export type InputNodeData = {
       <div class="text-[10px] font-semibold uppercase tracking-wide text-violet-600 dark:text-violet-400">
         Trigger
       </div>
-      <div class="mt-1 text-sm font-medium text-neutral-900 dark:text-neutral-100">
+      <div class="mt-1 truncate text-sm font-medium text-neutral-900 dark:text-neutral-100">
         {{ data()?.label || 'Start' }}
       </div>
       <handle type="source" position="right" />
