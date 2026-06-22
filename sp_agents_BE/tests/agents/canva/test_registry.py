@@ -13,15 +13,15 @@ def test_get_runner_canva_returns_none_without_token() -> None:
 
 
 def test_get_runner_canva_returns_runner_with_token() -> None:
-    with patch("agents.canva.runner.CanvaMCPAgentRunner") as MockRunner:
+    with patch("lib.runner.AgentRunner") as MockRunner, patch(
+        "agents.canva.tools.make_tools"
+    ) as mock_make_tools:
+        mock_make_tools.return_value = []
         runner = get_runner(
             "canva",
             canva_access_token="Bearer abc",
             canva_brand_kit_id="kit-99",
         )
-    MockRunner.assert_called_once_with(
-        access_token="abc",
-        brand_kit_id="kit-99",
-        model_config=None,
-    )
+    mock_make_tools.assert_called_once_with("abc", default_brand_kit_id="kit-99")
+    MockRunner.assert_called_once()
     assert runner is MockRunner.return_value

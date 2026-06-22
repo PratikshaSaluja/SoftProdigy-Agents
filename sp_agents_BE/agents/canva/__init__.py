@@ -1,1 +1,1 @@
-"""Canva MCP agent."""
+"""Canva Connect REST agent."""

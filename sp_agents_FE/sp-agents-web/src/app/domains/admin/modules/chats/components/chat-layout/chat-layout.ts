@@ -38,6 +38,7 @@ import type { Agent } from '../../models/agent.model';
 import type { Conversation } from '../../models/conversation.model';
 import type { Message, PendingMessage } from '../../models/message.model';
 import { ChatService } from '../../services/chat.service';
+import { CanvaIntegrationService } from '../../services/canva-integration.service';
 import { StreamService } from '../../services/stream.service';
 import { ChatInput } from '../chat-input/chat-input';
 import { MessageThread } from '../message-thread/message-thread';
@@ -252,6 +253,11 @@ const AUTO_AGENT: Agent = {
                     selectedAgentId() === 'client_agent' ||
                     selectedAgentId() === 'auto'
                   "
+                  [showCanvaConnect]="selectedAgentId() === 'canva'"
+                  [canvaConnected]="canvaConnected()"
+                  [canvaConnecting]="canvaConnecting()"
+                  (connectCanva)="connectCanva()"
+                  (disconnectCanva)="disconnectCanva()"
                   [clients]="clientsPicklist()"
                   [clientsLoading]="clientsLoading()"
                   [(selectedClientId)]="selectedClientId"
@@ -274,6 +280,7 @@ const AUTO_AGENT: Agent = {
 export class ChatLayout implements OnInit {
   private chat = inject(ChatService);
   private stream = inject(StreamService);
+  private canvaIntegration = inject(CanvaIntegrationService);
   private clientSvc = inject(ClientService);
   private route = inject(ActivatedRoute);
   private router = inject(Router);
@@ -307,6 +314,9 @@ export class ChatLayout implements OnInit {
   readonly selectedClientId = model<string | null>(null);
   readonly clientsPicklist = signal<{ id: string; name: string }[]>([]);
   readonly clientsLoading = signal(true);
+  readonly canvaConnected = signal(false);
+  readonly canvaConnecting = signal(false);
+  readonly canvaOauthConfigured = signal(false);
 
   private conversationsListSub = Subscription.EMPTY;
 
@@ -374,7 +384,34 @@ export class ChatLayout implements OnInit {
 
     this.route.queryParamMap
       .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe(() => this.tryApplyAgentFromQuery());
+      .subscribe((params) => {
+        this.tryApplyAgentFromQuery();
+        if (params.get('canva_connected') === '1') {
+          this.refreshCanvaStatus();
+          void this.router.navigate([], {
+            relativeTo: this.route,
+            queryParams: { canva_connected: null, canva_error: null },
+            queryParamsHandling: 'merge',
+            replaceUrl: true,
+          });
+        }
+        if (params.get('canva_error') === '1') {
+          const detail = params.get('canva_error_msg');
+          this.createError.set(
+            detail
+              ? `Canva connection failed: ${detail}`
+              : 'Canva connection failed. Try again.',
+          );
+          void this.router.navigate([], {
+            relativeTo: this.route,
+            queryParams: { canva_error: null, canva_error_msg: null },
+            queryParamsHandling: 'merge',
+            replaceUrl: true,
+          });
+        }
+      });
+
+    this.refreshCanvaStatus();
 
     this.chat
       .getAgents()
@@ -528,6 +565,42 @@ export class ChatLayout implements OnInit {
     ref.afterClosed().subscribe((confirmed) => {
       if (!confirmed) return;
       this.deleteConversation(conv.id);
+    });
+  }
+
+  refreshCanvaStatus(): void {
+    this.canvaIntegration.getStatus().subscribe({
+      next: (status) => {
+        this.canvaConnected.set(status.connected);
+        this.canvaOauthConfigured.set(status.oauth_configured);
+      },
+      error: () => {
+        this.canvaConnected.set(false);
+        this.canvaOauthConfigured.set(false);
+      },
+    });
+  }
+
+  connectCanva(): void {
+    if (this.canvaConnecting()) return;
+    this.canvaConnecting.set(true);
+    this.createError.set(null);
+    this.canvaIntegration.connectWithPopup().subscribe({
+      next: () => {
+        this.canvaConnecting.set(false);
+        this.canvaConnected.set(true);
+      },
+      error: (err: Error) => {
+        this.canvaConnecting.set(false);
+        this.createError.set(err.message ?? 'Failed to connect Canva.');
+      },
+    });
+  }
+
+  disconnectCanva(): void {
+    this.canvaIntegration.disconnect().subscribe({
+      next: () => this.canvaConnected.set(false),
+      error: () => this.createError.set('Failed to disconnect Canva.'),
     });
   }
 

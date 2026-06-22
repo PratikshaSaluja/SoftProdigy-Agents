@@ -1,6 +1,6 @@
 export type WorkflowNodeType = 'input' | 'sub_agent';
 
-export type WorkflowNodeStatus = 'idle' | 'running' | 'done' | 'error';
+export type WorkflowNodeStatus = 'idle' | 'running' | 'done' | 'error' | 'cancelled';
 
 export type WorkflowDefinitionNode = {
   id: string;
@@ -48,4 +48,11 @@ export type WorkflowSseEvent =
   | { type: 'node_complete'; node_id: string; sub_agent_id: string; output: string }
   | { type: 'node_error'; node_id: string; sub_agent_id: string; message: string }
   | { type: 'error'; message: string }
+  | {
+      type: 'cancelled';
+      node_id: string;
+      sub_agent_id?: string;
+      scope: 'workflow' | 'node';
+      message: string;
+    }
   | { type: 'done'; output: string; steps: { node_id: string; sub_agent_id: string; output: string }[] };

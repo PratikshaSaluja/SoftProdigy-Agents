@@ -34,6 +34,9 @@ export type InputNodeData = {
       [class.border-red-500]="data()?.status === 'error'"
       [class.bg-red-50]="data()?.status === 'error'"
       [class.dark:bg-red-950/30]="data()?.status === 'error'"
+      [class.border-amber-500]="data()?.status === 'cancelled'"
+      [class.bg-amber-50]="data()?.status === 'cancelled'"
+      [class.dark:bg-amber-950/30]="data()?.status === 'cancelled'"
     >
       @if (data()?.status === 'running') {
         <div class="absolute -right-2 -top-2 flex h-6 w-6 items-center justify-center rounded-full bg-violet-500 shadow">
@@ -61,6 +64,10 @@ export type InputNodeData = {
           [class.text-red-700]="data()?.status === 'error'"
           [class.dark:bg-red-900]="data()?.status === 'error'"
           [class.dark:text-red-200]="data()?.status === 'error'"
+          [class.bg-amber-100]="data()?.status === 'cancelled'"
+          [class.text-amber-700]="data()?.status === 'cancelled'"
+          [class.dark:bg-amber-900]="data()?.status === 'cancelled'"
+          [class.dark:text-amber-200]="data()?.status === 'cancelled'"
         >
           {{ statusLabel() }}
         </div>
@@ -77,6 +84,7 @@ export class InputNodeComponent extends CustomNodeComponent<InputNodeData> {
     if (status === 'running') return 'Running';
     if (status === 'done') return 'Done';
     if (status === 'error') return 'Error';
+    if (status === 'cancelled') return 'Stopped';
     return '';
   }
 

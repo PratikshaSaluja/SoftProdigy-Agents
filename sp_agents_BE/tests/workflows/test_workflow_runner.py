@@ -81,3 +81,32 @@ async def test_runner_chains_outputs_between_nodes() -> None:
     assert "output-a" in second_task
     assert events[-1]["type"] == "done"
     assert events[-1]["output"] == "output-b"
+
+
+@pytest.mark.asyncio
+async def test_runner_stops_before_next_node_when_should_stop() -> None:
+    invoker = AsyncMock()
+    invoker.invoke = AsyncMock(return_value="output-a")
+
+    stop_after_first = False
+
+    async def should_stop() -> bool:
+        return stop_after_first
+
+    runner = WorkflowRunner(
+        workflow_name="Test",
+        definition=_definition(),
+        invoker=invoker,
+        sub_agent_model_config={},
+    )
+
+    events: list[dict] = []
+    async for event in runner.stream("hello", should_stop=should_stop):
+        events.append(event)
+        if event.get("type") == "node_complete":
+            stop_after_first = True
+
+    assert invoker.invoke.await_count == 1
+    assert events[-1]["type"] == "cancelled"
+    assert events[-1]["node_id"] == "node-b"
+    assert events[-1]["scope"] == "workflow"

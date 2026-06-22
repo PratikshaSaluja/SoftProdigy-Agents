@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from lib.agent_router import _heuristic_route
+from lib.agent_router import _KNOWN_RUNNERS, _heuristic_route
 
 
 _CATALOG = [
@@ -33,6 +33,7 @@ def test_heuristic_routes_canva_when_token_available(message: str) -> None:
         has_ghl=False,
         has_semrush=False,
         has_canva=True,
+        has_microsoft=False,
         allowed=_allowed(),
     )
     assert result == "canva"
@@ -46,6 +47,11 @@ def test_heuristic_skips_canva_without_token() -> None:
         has_ghl=False,
         has_semrush=False,
         has_canva=False,
+        has_microsoft=False,
         allowed=_allowed(),
     )
     assert result is None
+
+
+def test_canva_in_known_runners() -> None:
+    assert "canva" in _KNOWN_RUNNERS

@@ -181,16 +181,18 @@ def get_runner(
         return SemrushMCPAgentRunner(api_key=key, model_config=model_config)
 
     if agent_id == "canva":
-        from agents.canva.mcp_tools import normalize_canva_access_token
-        from agents.canva.runner import CanvaMCPAgentRunner
+        from lib.runner import AgentRunner
+        from agents.canva.agent import AGENT_NAME, SYSTEM_PROMPT
+        from agents.canva.tools import make_tools, normalize_canva_access_token
 
         token = normalize_canva_access_token(canva_access_token or "")
         if not token:
             return None
         bid = (canva_brand_kit_id or "").strip() or None
-        return CanvaMCPAgentRunner(
-            access_token=token,
-            brand_kit_id=bid,
+        return AgentRunner(
+            agent_name=AGENT_NAME,
+            system_prompt=SYSTEM_PROMPT,
+            tools=make_tools(token, default_brand_kit_id=bid),
             model_config=model_config,
         )
 

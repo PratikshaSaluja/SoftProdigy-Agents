@@ -7,7 +7,17 @@ _log = logging.getLogger(__name__)
 
 # Agents that ``get_runner`` can instantiate (exclude unknown ids from catalog).
 _KNOWN_RUNNERS = frozenset(
-    {"sheets", "google_docs", "asana", "ghl", "semrush", "client_agent", "seo_brief", "microsoft"}
+    {
+        "sheets",
+        "google_docs",
+        "asana",
+        "ghl",
+        "semrush",
+        "client_agent",
+        "seo_brief",
+        "microsoft",
+        "canva",
+    }
 )
 
 
@@ -173,7 +183,7 @@ async def _openai_route(
         f"but this is false, do NOT pick `ghl`.\n"
         f"- Semrush API key on server (MCP): {has_semrush}. If they need live Semrush SEO/Trends report data but this "
         f"is false, do NOT pick `semrush`.\n"
-        f"- Canva access token on server (MCP): {has_canva}. If they need design/template/export work but this "
+        f"- Canva access token on server: {has_canva}. If they need design/template/export work but this "
         f"is false, do NOT pick `canva`.\n"
         f"- agent_id MUST be one of: {allowed_ids}\n"
         f"- For general questions, client/memory/CRM topics, or when unsure, prefer `client_agent`.\n"

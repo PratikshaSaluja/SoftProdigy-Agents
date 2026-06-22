@@ -31,6 +31,7 @@ import {
 import { Subscription } from 'rxjs';
 import type { Agent } from '@/app/domains/admin/modules/chats/models/agent.model';
 import { ChatService } from '@/app/domains/admin/modules/chats/services/chat.service';
+import { CanvaIntegrationService } from '@/app/domains/admin/modules/chats/services/canva-integration.service';
 import { InputNodeComponent } from '../components/nodes/input-node.component';
 import { SubAgentNodeComponent } from '../components/nodes/sub-agent-node.component';
 import type {
@@ -119,11 +120,37 @@ class WorkflowRunDialog {
         @if (runError()) {
           <span class="text-sm text-red-600">{{ runError() }}</span>
         }
+        @if (canvaError()) {
+          <span class="text-sm text-red-600">{{ canvaError() }}</span>
+        }
+        @if (showCanvaConnect()) {
+          <button
+            mat-stroked-button
+            type="button"
+            class="!text-xs"
+            [disabled]="canvaConnecting() || running()"
+            (click)="onCanvaConnectClick()"
+          >
+            @if (canvaConnecting()) {
+              Connecting…
+            } @else if (canvaConnected()) {
+              Canva connected
+            } @else {
+              Connect Canva
+            }
+          </button>
+        }
         @if (running() && runningNodeLabel()) {
           <span class="inline-flex items-center gap-1 rounded-full bg-sky-100 px-3 py-1 text-xs font-medium text-sky-700 dark:bg-sky-950 dark:text-sky-200">
             <mat-progress-spinner mode="indeterminate" diameter="14" />
             Running {{ runningNodeLabel() }}
           </span>
+        }
+        @if (running()) {
+          <button mat-stroked-button color="warn" type="button" (click)="stopExecution()">
+            <mat-icon class="icon-size-4" svgIcon="square-stop" />
+            {{ runningScope() === 'node' ? 'Stop node' : 'Stop workflow' }}
+          </button>
         }
         <button mat-stroked-button type="button" (click)="save()" [disabled]="saving() || !workflow()">
           @if (saving()) {
@@ -223,6 +250,29 @@ class WorkflowRunDialog {
                   <p class="text-xs text-neutral-500">Sub-agent</p>
                   <p class="text-sm font-medium break-words">{{ selectedNode()!.label || selectedNode()!.subAgentId }}</p>
                 </div>
+                @if (selectedNode()!.subAgentId === 'canva') {
+                  <div class="rounded-lg border border-amber-200 bg-amber-50 p-3 dark:border-amber-900 dark:bg-amber-950/30">
+                    <p class="text-xs font-medium text-amber-800 dark:text-amber-200">Canva account</p>
+                    <p class="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
+                      Connect your Canva account before running this node so designs can be created on your behalf.
+                    </p>
+                    <button
+                      mat-stroked-button
+                      type="button"
+                      class="mt-2 !text-xs"
+                      [disabled]="canvaConnecting() || running()"
+                      (click)="onCanvaConnectClick()"
+                    >
+                      @if (canvaConnecting()) {
+                        Connecting…
+                      } @else if (canvaConnected()) {
+                        Canva connected
+                      } @else {
+                        Connect Canva
+                      }
+                    </button>
+                  </div>
+                }
                 <div class="rounded-lg border border-sky-200 bg-sky-50 p-3 dark:border-sky-900 dark:bg-sky-950/30">
                   <p class="text-xs font-medium text-sky-700 dark:text-sky-300">Receives input from</p>
                   @if (selectedUpstreamLabels().length === 0) {
@@ -276,6 +326,12 @@ class WorkflowRunDialog {
                     </ng-container>
                   }
                 </button>
+                @if (running() && runningNodeId() === selectedNodeId()) {
+                  <button mat-stroked-button color="warn" type="button" (click)="stopExecution()">
+                    <mat-icon class="icon-size-4" svgIcon="square-stop" />
+                    Stop this node
+                  </button>
+                }
                 <button mat-stroked-button color="warn" type="button" (click)="deleteSelectedNode()">
                   Delete node
                 </button>
@@ -322,6 +378,7 @@ export default class WorkflowEditor implements OnInit, OnDestroy {
   private route = inject(ActivatedRoute);
   private workflowService = inject(WorkflowService);
   private chatService = inject(ChatService);
+  private canvaIntegration = inject(CanvaIntegrationService);
   private dialog = inject(MatDialog);
   private selection = inject(WorkflowSelectionService);
 
@@ -334,6 +391,7 @@ export default class WorkflowEditor implements OnInit, OnDestroy {
   saveError = signal<string | null>(null);
   running = signal(false);
   runningNodeId = signal<string | null>(null);
+  runningScope = signal<'workflow' | 'node' | null>(null);
   runError = signal<string | null>(null);
   runOutput = signal<string | null>(null);
   stepOutputs = signal<
@@ -348,6 +406,10 @@ export default class WorkflowEditor implements OnInit, OnDestroy {
   >([]);
   runInput = signal('');
   nodeOutputsById = signal<Record<string, string>>({});
+
+  canvaConnected = signal(false);
+  canvaConnecting = signal(false);
+  canvaError = signal<string | null>(null);
 
   subAgents = signal<Agent[]>([]);
   graphNodes = signal<WorkflowDefinitionNode[]>([]);
@@ -390,10 +452,21 @@ export default class WorkflowEditor implements OnInit, OnDestroy {
       .map((edge) => this.nodeLabel(this.graphNodes().find((n) => n.id === edge.target)));
   });
 
+  hasCanvaNode = computed(() =>
+    this.graphNodes().some((n) => n.type === 'sub_agent' && n.subAgentId === 'canva'),
+  );
+
+  showCanvaConnect = computed(
+    () =>
+      this.hasCanvaNode() ||
+      (this.selectedNode()?.type === 'sub_agent' && this.selectedNode()?.subAgentId === 'canva'),
+  );
+
   vflowNodes = signal<Node[]>([]);
   vflowEdges = signal<Edge[]>([]);
 
   private subs = new Subscription();
+  private executeSubscription: Subscription | null = null;
   private positionSyncTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
@@ -416,6 +489,7 @@ export default class WorkflowEditor implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     const slug = this.route.snapshot.paramMap.get('slug') ?? '';
+    this.refreshCanvaStatus();
     this.chatService.getAgents().subscribe({
       next: (agents) => {
         this.subAgents.set(agents.filter((a) => a.type !== 'orchestrator' && a.enabled !== false));
@@ -436,9 +510,67 @@ export default class WorkflowEditor implements OnInit, OnDestroy {
     });
   }
 
+  refreshCanvaStatus(): void {
+    this.canvaIntegration.getStatus().subscribe({
+      next: (status) => {
+        this.canvaConnected.set(status.connected);
+      },
+      error: () => this.canvaConnected.set(false),
+    });
+  }
+
+  onCanvaConnectClick(): void {
+    if (this.canvaConnected()) {
+      this.disconnectCanva();
+      return;
+    }
+    this.connectCanva();
+  }
+
+  connectCanva(): void {
+    if (this.canvaConnecting()) return;
+    this.canvaConnecting.set(true);
+    this.canvaError.set(null);
+    this.canvaIntegration.connectWithPopup().subscribe({
+      next: () => {
+        this.canvaConnecting.set(false);
+        this.canvaConnected.set(true);
+      },
+      error: (err: Error) => {
+        this.canvaConnecting.set(false);
+        this.canvaError.set(err.message ?? 'Failed to connect Canva.');
+      },
+    });
+  }
+
+  disconnectCanva(): void {
+    this.canvaIntegration.disconnect().subscribe({
+      next: () => this.canvaConnected.set(false),
+      error: () => this.canvaError.set('Failed to disconnect Canva.'),
+    });
+  }
+
   ngOnDestroy(): void {
+    this.stopExecution();
     this.subs.unsubscribe();
     if (this.positionSyncTimer) clearTimeout(this.positionSyncTimer);
+  }
+
+  stopExecution(): void {
+    if (!this.running()) return;
+    this.executeSubscription?.unsubscribe();
+    this.executeSubscription = null;
+    this.onExecutionStopped();
+  }
+
+  private onExecutionStopped(cancelledNodeId?: string): void {
+    const nodeId = cancelledNodeId || this.runningNodeId();
+    if (nodeId) {
+      this.setNodeStatus(nodeId, 'cancelled');
+    }
+    this.running.set(false);
+    this.runningNodeId.set(null);
+    this.runningScope.set(null);
   }
 
   addSubAgentNode(agent: Agent): void {
@@ -590,10 +722,12 @@ export default class WorkflowEditor implements OnInit, OnDestroy {
   }
 
   private executeWorkflow(workflowId: string, input: string, targetNodeId?: string): void {
+    this.stopExecution();
     this.syncPositionsFromCanvas();
     const definition = this.currentDefinition();
     this.running.set(true);
     this.runningNodeId.set(null);
+    this.runningScope.set(targetNodeId ? 'node' : 'workflow');
     this.runError.set(null);
     this.runInput.set(input);
 
@@ -608,16 +742,23 @@ export default class WorkflowEditor implements OnInit, OnDestroy {
 
     this.workflowService.update(workflowId, { definition }).subscribe({
       next: () => {
-        this.workflowService.execute(workflowId, input, targetNodeId).subscribe({
+        this.executeSubscription = this.workflowService.execute(workflowId, input, targetNodeId).subscribe({
           next: (event) => this.handleRunEvent(event, targetNodeId),
           error: (err: Error) => {
+            if (err.name === 'AbortError') return;
             this.runError.set(err.message ?? 'Workflow execution failed');
             this.running.set(false);
             this.runningNodeId.set(null);
+            this.runningScope.set(null);
+            this.executeSubscription = null;
           },
           complete: () => {
-            this.running.set(false);
-            this.runningNodeId.set(null);
+            if (this.running()) {
+              this.running.set(false);
+              this.runningNodeId.set(null);
+              this.runningScope.set(null);
+            }
+            this.executeSubscription = null;
           },
         });
       },
@@ -625,6 +766,7 @@ export default class WorkflowEditor implements OnInit, OnDestroy {
         this.runError.set(err.message ?? 'Failed to save workflow before run');
         this.running.set(false);
         this.runningNodeId.set(null);
+        this.runningScope.set(null);
       },
     });
   }
@@ -665,6 +807,8 @@ export default class WorkflowEditor implements OnInit, OnDestroy {
     } else if (event.type === 'node_error') {
       this.runningNodeId.set(null);
       this.setNodeStatus(event.node_id, 'error');
+    } else if (event.type === 'cancelled') {
+      this.onExecutionStopped(event.node_id || undefined);
     } else if (event.type === 'error') {
       this.runError.set(event.message);
     } else if (event.type === 'done') {

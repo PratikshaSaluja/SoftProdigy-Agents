@@ -1,4 +1,5 @@
 """Workflow CRUD and execution routes."""
+import asyncio
 import json as _json
 import os
 from collections.abc import AsyncIterator
@@ -9,13 +10,13 @@ from fastapi.responses import StreamingResponse
 from api.dependencies import get_current_user
 from api.routes.chat import (
     _asana_access_token_from_env,
-    _canva_access_token_from_request,
     _ghl_location_id_from_env,
     _ghl_private_integration_token_from_env,
     _google_access_token_from_request,
     _microsoft_access_token_from_request,
     _semrush_api_key_from_env,
 )
+from lib.canva_oauth_repo import resolve_canva_access_token
 from lib.agent_repo import AgentRepo
 from lib.chat_models import CreateWorkflowRequest, ExecuteWorkflowRequest, UpdateWorkflowRequest
 from lib.sub_agent_invoker import SubAgentInvoker
@@ -78,13 +79,26 @@ async def delete_workflow(
 
 
 async def _event_generator(
+    request: Request,
     runner: WorkflowRunner,
     user_input: str,
     *,
     target_node_id: str | None = None,
 ) -> AsyncIterator[str]:
-    async for event in runner.stream(user_input, target_node_id=target_node_id):
-        yield f"data: {_json.dumps(event)}\n\n"
+    async def should_stop() -> bool:
+        return await request.is_disconnected()
+
+    try:
+        async for event in runner.stream(
+            user_input,
+            target_node_id=target_node_id,
+            should_stop=should_stop,
+        ):
+            yield f"data: {_json.dumps(event)}\n\n"
+            if await request.is_disconnected():
+                break
+    except asyncio.CancelledError:
+        return
 
 
 @router.post("/{workflow_id}/execute")
@@ -118,9 +132,11 @@ async def execute_workflow(
     ghl_pit = _ghl_private_integration_token_from_env()
     ghl_location_id = _ghl_location_id_from_env()
     semrush_api_key = _semrush_api_key_from_env()
-    canva_token = _canva_access_token_from_request(request, body)  # type: ignore[arg-type]
-    if not canva_token:
-        canva_token = os.environ.get("CANVA_ACCESS_TOKEN")
+    canva_token = await resolve_canva_access_token(
+        user_id,
+        header_token=request.headers.get("x-canva-token"),
+        body_token=body.canva_access_token,
+    )
 
     catalog = await AgentRepo().list_agents()
     model_cfg_by_id: dict[str, dict] = {}
@@ -149,7 +165,7 @@ async def execute_workflow(
     )
 
     return StreamingResponse(
-        _event_generator(runner, user_input, target_node_id=body.node_id),
+        _event_generator(request, runner, user_input, target_node_id=body.node_id),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )

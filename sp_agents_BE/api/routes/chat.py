@@ -103,27 +103,7 @@ def _semrush_api_key_from_env() -> str | None:
     return s or None
 
 
-def _canva_access_token_from_request(request: Request, body: SendMessageRequest) -> str | None:
-    """Prefer X-Canva-Token header; fall back to JSON body, then to environment variable."""
-    raw = request.headers.get("x-canva-token")
-    if raw:
-        s = raw.strip()
-        if s:
-            return s
-    if body.canva_access_token:
-        s = body.canva_access_token.strip()
-        if s:
-            return s
-
-    env_token = os.environ.get("CANVA_ACCESS_TOKEN")
-    if env_token:
-        s = env_token.strip()
-        if s:
-            return s
-
-    return None
-
-
+from lib.canva_oauth_repo import resolve_canva_access_token
 # ---------------------------------------------------------------------------
 # Agents (catalog in Firestore collection `agents`)
 # ---------------------------------------------------------------------------
@@ -284,7 +264,11 @@ async def send_message(
     has_ghl_token = bool(ghl_pit)
     semrush_api_key = _semrush_api_key_from_env()
     has_semrush_key = bool(semrush_api_key)
-    canva_token = _canva_access_token_from_request(request, body)
+    canva_token = await resolve_canva_access_token(
+        uid,
+        header_token=request.headers.get("x-canva-token"),
+        body_token=body.canva_access_token,
+    )
     has_canva_token = bool(canva_token)
     requested = (body.agent_id or "").strip()
     if not requested:
@@ -448,9 +432,9 @@ async def send_message(
             raise HTTPException(
                 status_code=503,
                 detail=(
-                    "Canva agent is not configured: set CANVA_ACCESS_TOKEN on the API server "
-                    "or connect your Canva account. "
-                    "See https://www.canva.com/help/mcp-agent-setup/"
+                    "Canva is not connected. Click Connect Canva in chat, or set "
+                    "CANVA_ACCESS_TOKEN on the API server. "
+                    "See https://www.canva.dev/docs/connect/creating-integrations/"
                 ),
             )
         raise HTTPException(status_code=400, detail=f"Unknown agent: {effective_agent_id}")

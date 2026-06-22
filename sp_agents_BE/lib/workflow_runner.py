@@ -1,7 +1,8 @@
 """Deterministic workflow execution — sub-agent nodes in topological order."""
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+import asyncio
+from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
 
 from lib.sub_agent_invoker import SubAgentInvoker
@@ -27,10 +28,12 @@ class WorkflowRunner:
         user_input: str,
         *,
         target_node_id: str | None = None,
+        should_stop: Callable[[], Awaitable[bool]] | None = None,
     ) -> AsyncIterator[dict]:
         sub_agent_nodes, parents, node_by_id, input_id = topo_sort_sub_agent_nodes(self._definition)
         node_outputs: dict[str, str] = {input_id: user_input}
         steps: list[dict[str, Any]] = []
+        scope = "node" if target_node_id else "workflow"
 
         if target_node_id:
             node = node_by_id.get(target_node_id)
@@ -47,6 +50,17 @@ class WorkflowRunner:
         for node in nodes_to_run:
             node_id = str(node["id"])
             sub_agent_id = str(node["sub_agent_id"])
+
+            if should_stop and await should_stop():
+                yield {
+                    "type": "cancelled",
+                    "node_id": node_id,
+                    "sub_agent_id": sub_agent_id,
+                    "scope": scope,
+                    "message": "Execution stopped by user",
+                }
+                return
+
             role = str(node.get("role") or "").strip()
             if target_node_id:
                 current_input = user_input
@@ -69,6 +83,15 @@ class WorkflowRunner:
                     history=None,
                     model_config=self._sub_agent_model_config.get(sub_agent_id) or {},
                 )
+            except asyncio.CancelledError:
+                yield {
+                    "type": "cancelled",
+                    "node_id": node_id,
+                    "sub_agent_id": sub_agent_id,
+                    "scope": scope,
+                    "message": "Execution stopped by user",
+                }
+                return
             except Exception as exc:
                 yield {
                     "type": "node_error",

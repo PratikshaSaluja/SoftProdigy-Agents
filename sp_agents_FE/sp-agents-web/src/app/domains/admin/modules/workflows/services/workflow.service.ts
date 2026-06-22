@@ -152,6 +152,16 @@ export class WorkflowService {
           observer.complete();
         })
         .catch((err: unknown) => {
+          if (err instanceof Error && err.name === 'AbortError') {
+            observer.next({
+              type: 'cancelled',
+              node_id: '',
+              scope: 'workflow',
+              message: 'Execution stopped by user',
+            });
+            observer.complete();
+            return;
+          }
           if (err instanceof Error && err.name !== 'AbortError') {
             observer.error(err);
           }
