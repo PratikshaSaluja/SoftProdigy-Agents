@@ -65,10 +65,10 @@ import { environment } from '@/environments/environment';
               </mat-error>
             </mat-form-field>
 
-            <mat-form-field appearance="outline" class="w-full">
-              <mat-label>Image/Banner Link</mat-label>
-              <input matInput formControlName="banner_url" placeholder="SharePoint URL or image link" />
-            </mat-form-field>
+            <div class="flex flex-col gap-1 w-full mb-2">
+              <label class="text-sm font-medium text-neutral-700 dark:text-neutral-300">Image/Banner</label>
+              <input type="file" accept="image/*" (change)="onFileSelected($event)" class="w-full text-sm text-neutral-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-primary/10 file:text-primary hover:file:bg-primary/20" />
+            </div>
 
             <div class="mt-4 flex justify-end gap-3">
               <button mat-button type="button" (click)="recordForm.reset()">
@@ -92,9 +92,17 @@ export class AddRecordComponent {
   recordForm = this.fb.nonNullable.group({
     name: ['', Validators.required],
     date: ['', Validators.required],
-    event: ['', Validators.required],
-    banner_url: [''],
+    event: ['', Validators.required]
   });
+
+  selectedFile: File | null = null;
+
+  onFileSelected(event: any): void {
+    const file = event.target.files[0];
+    if (file) {
+      this.selectedFile = file;
+    }
+  }
 
   onSubmit(): void {
     if (this.recordForm.invalid) {
@@ -113,18 +121,22 @@ export class AddRecordComponent {
       formattedDate = `${dd}/${mm}/${yyyy}`;
     }
 
-    const payload = {
-      ...val,
-      date: formattedDate
-    };
+    const formData = new FormData();
+    formData.append('name', val.name);
+    formData.append('date', formattedDate);
+    formData.append('event', val.event);
+    if (this.selectedFile) {
+      formData.append('banner', this.selectedFile);
+    }
 
-    console.log('SUBMIT RECORD:', payload);
+    console.log('SUBMIT RECORD');
     const baseUrl = environment.apiBaseUrl.replace(/\/$/, '');
     
-    this.http.post(`${baseUrl}/records`, payload).subscribe({
+    this.http.post(`${baseUrl}/records`, formData).subscribe({
       next: () => {
         alert('Record saved successfully!');
         this.recordForm.reset();
+        this.selectedFile = null;
       },
       error: (err) => {
         console.error('Error saving record:', err);
