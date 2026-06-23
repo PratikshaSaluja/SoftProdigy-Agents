@@ -7,7 +7,17 @@ _log = logging.getLogger(__name__)
 
 # Agents that ``get_runner`` can instantiate (exclude unknown ids from catalog).
 _KNOWN_RUNNERS = frozenset(
-    {"sheets", "google_docs", "asana", "ghl", "semrush", "client_agent", "seo_brief", "microsoft"}
+    {
+        "sheets",
+        "google_docs",
+        "asana",
+        "ghl",
+        "semrush",
+        "client_agent",
+        "seo_brief",
+        "microsoft",
+        "canva",
+    }
 )
 
 
@@ -35,6 +45,7 @@ def _heuristic_route(
     has_asana: bool,
     has_ghl: bool,
     has_semrush: bool,
+    has_canva: bool,
     allowed: set[str],
 ) -> str | None:
     m = (user_message or "").lower()
@@ -78,6 +89,12 @@ def _heuristic_route(
             m,
         ):
             return "semrush"
+    if "canva" in allowed and has_canva:
+        if re.search(
+            r"\b(canva|brand kit|brand template|design template|autofill|social post design|export design)\b",
+            m,
+        ):
+            return "canva"
     if "seo_brief" in allowed:
         if re.search(
             r"\b(seo brief|keyword cluster|content brief|h1 h2 meta)\b",
@@ -102,6 +119,7 @@ def _fallback_agent(
     has_asana: bool,
     has_ghl: bool,
     has_semrush: bool,
+    has_canva: bool,
 ) -> str:
     if "client_agent" in allowed:
         return "client_agent"
@@ -115,6 +133,8 @@ def _fallback_agent(
         return "ghl"
     if "semrush" in allowed and has_semrush:
         return "semrush"
+    if "canva" in allowed and has_canva:
+        return "canva"
     if "seo_brief" in allowed:
         return "seo_brief"
     return next(iter(sorted(allowed))) if allowed else "client_agent"
@@ -128,6 +148,7 @@ async def _openai_route(
     has_asana: bool,
     has_ghl: bool,
     has_semrush: bool,
+    has_canva: bool,
     candidates: list[dict[str, str]],
 ) -> str:
     from openai import AsyncOpenAI
@@ -156,10 +177,14 @@ async def _openai_route(
         f"SharePoint, Word, or Excel but this is false, do NOT pick `microsoft`.\n"
         f"- Asana API configured on server: {has_asana}. If they need Asana but this is false, do NOT pick "
         f"`asana`.\n"
+        f"- User has Microsoft token for OneDrive/Excel/Teams tools: {has_microsoft}. If false, do NOT pick "
+        f"`microsoft`.\n"
         f"- HighLevel (GHL) Private Integration Token on server: {has_ghl}. If they need GoHighLevel / Lead Connector "
         f"but this is false, do NOT pick `ghl`.\n"
         f"- Semrush API key on server (MCP): {has_semrush}. If they need live Semrush SEO/Trends report data but this "
         f"is false, do NOT pick `semrush`.\n"
+        f"- Canva access token on server: {has_canva}. If they need design/template/export work but this "
+        f"is false, do NOT pick `canva`.\n"
         f"- agent_id MUST be one of: {allowed_ids}\n"
         f"- For general questions, client/memory/CRM topics, or when unsure, prefer `client_agent`.\n"
         f"- For **structured SEO content brief** generation (outline/H1/meta), prefer `seo_brief`. For **Semrush "
@@ -195,6 +220,8 @@ async def _openai_route(
         raise ValueError("router: ghl without pit")
     if aid == "semrush" and not has_semrush:
         raise ValueError("router: semrush without api key")
+    if aid == "canva" and not has_canva:
+        raise ValueError("router: canva without token")
     return aid
 
 
@@ -206,6 +233,7 @@ async def resolve_agent_for_message(
     has_asana: bool,
     has_ghl: bool,
     has_semrush: bool,
+    has_canva: bool,
     agents_catalog: list[dict],
 ) -> str:
     """Pick a concrete ``agent_id`` for Auto mode."""
@@ -224,6 +252,7 @@ async def resolve_agent_for_message(
         has_asana=has_asana,
         has_ghl=has_ghl,
         has_semrush=has_semrush,
+        has_canva=has_canva,
         allowed=allowed,
     )
     if quick:
@@ -237,6 +266,7 @@ async def resolve_agent_for_message(
             has_asana=has_asana,
             has_ghl=has_ghl,
             has_semrush=has_semrush,
+            has_canva=has_canva,
             candidates=candidates,
         )
     except Exception as e:
@@ -248,4 +278,5 @@ async def resolve_agent_for_message(
             has_asana=has_asana,
             has_ghl=has_ghl,
             has_semrush=has_semrush,
+            has_canva=has_canva,
         )

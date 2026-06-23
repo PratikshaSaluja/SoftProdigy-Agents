@@ -83,6 +83,23 @@ import { ClientContextSelector } from '../client-context-selector/client-context
               />
             }
           }
+          @if (showCanvaConnect()) {
+            <button
+              type="button"
+              mat-stroked-button
+              class="shrink-0 !text-xs"
+              [disabled]="disabled() || canvaConnecting()"
+              (click)="onCanvaConnectClick()"
+            >
+              @if (canvaConnecting()) {
+                Connecting…
+              } @else if (canvaConnected()) {
+                Canva connected
+              } @else {
+                Connect Canva
+              }
+            </button>
+          }
           @if (agentsLoading()) {
             <ui-skeleton-block
               className="h-10 w-[9.5rem] max-w-[40vw] shrink-0 rounded-lg"
@@ -167,6 +184,11 @@ export class ChatInput {
 
   /** Shown when the Client agent is selected — scopes memory + CRM context in the API. */
   readonly showClientPicker = input(false);
+  readonly showCanvaConnect = input(false);
+  readonly canvaConnected = input(false);
+  readonly canvaConnecting = input(false);
+  readonly connectCanva = output<void>();
+  readonly disconnectCanva = output<void>();
   readonly clients = input<{ id: string; name: string }[]>([]);
   readonly clientsLoading = input(false);
   readonly selectedClientId = model<string | null>(null);
@@ -176,6 +198,14 @@ export class ChatInput {
 
   protected readonly speech = inject(SpeechService);
   private readonly destroyRef = inject(DestroyRef);
+
+  protected onCanvaConnectClick(): void {
+    if (this.canvaConnected()) {
+      this.disconnectCanva.emit();
+      return;
+    }
+    this.connectCanva.emit();
+  }
 
   protected voiceTooltip(): string {
     if (this.speech.isListening()) {

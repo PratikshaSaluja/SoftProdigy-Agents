@@ -7,8 +7,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from api.routes import capture, chat, clients, memories, seo_brief, records
-
+from api.routes import capture, chat, clients, canva_integrations, memories, orchestrator_agents, seo_brief, workflows, records
 
 def _configure_app_logging() -> None:
     api_log = logging.getLogger("api")
@@ -51,6 +50,9 @@ app.add_middleware(
 
 app.include_router(seo_brief.router)
 app.include_router(chat.router)
+app.include_router(canva_integrations.router)
+app.include_router(orchestrator_agents.router)
+app.include_router(workflows.router)
 app.include_router(clients.router)
 app.include_router(memories.router)
 app.include_router(capture.router)

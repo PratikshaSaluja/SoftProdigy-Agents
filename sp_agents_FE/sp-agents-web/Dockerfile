@@ -4,7 +4,9 @@ FROM node:24-bookworm-slim AS build
 WORKDIR /app
 
 COPY package.json package-lock.json ./
-RUN npm ci
+# Avoid ETXTBSY races when multiple packages run esbuild postinstall concurrently.
+RUN npm ci --ignore-scripts \
+  && find node_modules -path "*/esbuild/install.js" -exec node {} \;
 
 COPY . ./
 

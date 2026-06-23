@@ -29,6 +29,19 @@ export const NAVIGATION: NavigationItem[] = [
     ],
   },
   {
+    id: 'sub-agents',
+    label: 'Sub-agents',
+    children: [
+      {
+        id: 'sub-agents/list',
+        label: 'All sub-agents',
+        icon: 'bot',
+        route: '/admin/sub-agents',
+        activeOptions: { exact: true },
+      },
+    ],
+  },
+  {
     id: 'monitoring',
     label: 'Monitering',
     children: [
@@ -37,6 +50,26 @@ export const NAVIGATION: NavigationItem[] = [
         label: 'LangSmith',
         icon: 'chart-line',
         externalHref: 'https://smith.langchain.com/',
+      },
+    ],
+  },
+  {
+    id: 'workflows',
+    label: 'Workflows',
+    children: [
+      {
+        id: 'workflows/list',
+        label: 'All workflows',
+        icon: 'git-branch',
+        route: '/admin/workflows',
+        activeOptions: { exact: true },
+      },
+      {
+        id: 'workflows/create',
+        label: 'Create workflow',
+        icon: 'plus-circle',
+        route: '/admin/workflows/create',
+        activeOptions: { exact: true },
       },
     ],
   },

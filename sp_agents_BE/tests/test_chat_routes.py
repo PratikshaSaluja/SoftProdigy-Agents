@@ -22,8 +22,11 @@ HEADERS = {"Authorization": "Bearer test-token"}
 @pytest.mark.asyncio
 async def test_list_agents():
     fake_agents = [{"id": "seo_brief", "name": "SEO Brief", "enabled": False}]
-    with patch("api.routes.chat.AgentRepo") as MockRepo:
+    with patch("api.routes.chat.AgentRepo") as MockRepo, patch(
+        "api.routes.chat.OrchestratorAgentRepo"
+    ) as MockOrchRepo:
         MockRepo.return_value.list_agents = AsyncMock(return_value=fake_agents)
+        MockOrchRepo.return_value.list_for_user = AsyncMock(return_value=[])
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             response = await client.get("/chat/agents", headers=HEADERS)
     assert response.status_code == 200

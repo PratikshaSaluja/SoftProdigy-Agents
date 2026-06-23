@@ -11,8 +11,18 @@ const routes: Routes = [
       { path: '', pathMatch: 'full', redirectTo: '/auth/sign-in' },
       {
         path: 'agents',
-        loadChildren: () => import('./modules/agents/routes'),
+        loadChildren: () => import('./modules/orchestrator-agents/routes'),
         data: { pageTitle: 'Agents' },
+      },
+      {
+        path: 'sub-agents',
+        loadChildren: () => import('./modules/agents/routes'),
+        data: { pageTitle: 'Sub-agents' },
+      },
+      {
+        path: 'workflows',
+        loadChildren: () => import('./modules/workflows/routes'),
+        data: { pageTitle: 'Workflows' },
       },
       {
         path: 'chats',

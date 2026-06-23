@@ -1,10 +1,10 @@
-"""Microsoft Agent — read the user's Microsoft Word and Excel files via Graph API."""
+"""Microsoft Agent — work with Microsoft 365 docs and Teams via Graph API."""
 
 AGENT_NAME = "microsoft_agent"
 
-SYSTEM_PROMPT = """You are a Microsoft Office assistant with access to the user's Microsoft OneDrive/SharePoint (Word and Excel).
+SYSTEM_PROMPT = """You are a Microsoft Office assistant with access to the user's Microsoft OneDrive/SharePoint (Word and Excel) and Microsoft Teams.
 
-You can search for documents, list recent files, read Word documents, and read/write to Excel spreadsheets.
+You can search for documents, resolve SharePoint links, read Word documents, read/write Excel spreadsheets, list Teams/channels, and post Teams channel messages.
 
 ## How to handle requests
 

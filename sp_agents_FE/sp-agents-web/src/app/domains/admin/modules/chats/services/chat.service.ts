@@ -16,6 +16,12 @@ function mapAgent(raw: Record<string, any>): Agent {
   const cfg = raw['config'] as Record<string, unknown> | undefined;
   return {
     id: String(raw['id'] ?? ''),
+    type:
+      raw['type'] === 'orchestrator'
+        ? 'orchestrator'
+        : raw['type'] === 'system'
+          ? 'system'
+          : 'sub_agent',
     name: String(raw['name'] ?? ''),
     description: String(raw['description'] ?? ''),
     enabled,

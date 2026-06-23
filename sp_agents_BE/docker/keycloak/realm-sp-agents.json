@@ -25,8 +25,8 @@
       "standardFlowEnabled": true,
       "implicitFlowEnabled": false,
       "protocol": "openid-connect",
-      "rootUrl": "http://127.0.0.1:3873",
-      "baseUrl": "http://127.0.0.1:3873",
+      "rootUrl": "http://localhost:3873",
+      "baseUrl": "http://localhost:3873",
       "redirectUris": [
         "http://127.0.0.1:3873/*",
         "http://localhost:3873/*"

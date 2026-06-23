@@ -20,6 +20,47 @@ class AgentInfo:
     description: str
 
 
+def get_orchestrator_runner(
+    *,
+    orchestrator_name: str,
+    system_prompt: str,
+    sub_agent_ids: list[str],
+    sub_agent_model_config: dict[str, dict],
+    google_access_token: str | None = None,
+    microsoft_access_token: str | None = None,
+    asana_access_token: str | None = None,
+    ghl_private_integration_token: str | None = None,
+    ghl_location_id: str | None = None,
+    semrush_api_key: str | None = None,
+    canva_access_token: str | None = None,
+    canva_brand_kit_id: str | None = None,
+    user_id: str | None = None,
+    model_config: dict | None = None,
+) -> Any:
+    from lib.orchestrator_runner import OrchestratorRunner
+    from lib.sub_agent_invoker import SubAgentInvoker
+
+    invoker = SubAgentInvoker(
+        google_access_token=google_access_token,
+        microsoft_access_token=microsoft_access_token,
+        asana_access_token=asana_access_token,
+        ghl_private_integration_token=ghl_private_integration_token,
+        ghl_location_id=ghl_location_id,
+        semrush_api_key=semrush_api_key,
+        canva_access_token=canva_access_token,
+        canva_brand_kit_id=canva_brand_kit_id,
+        user_id=user_id,
+    )
+    return OrchestratorRunner(
+        orchestrator_name=orchestrator_name,
+        system_prompt=system_prompt,
+        sub_agent_ids=sub_agent_ids,
+        sub_agent_model_config=sub_agent_model_config,
+        invoker=invoker,
+        model_config=model_config,
+    )
+
+
 def get_runner(
     agent_id: str,
     google_access_token: str | None = None,
@@ -28,6 +69,8 @@ def get_runner(
     ghl_private_integration_token: str | None = None,
     ghl_location_id: str | None = None,
     semrush_api_key: str | None = None,
+    canva_access_token: str | None = None,
+    canva_brand_kit_id: str | None = None,
     user_id: str | None = None,
     model_config: dict | None = None,
 ) -> Any:
@@ -136,5 +179,21 @@ def get_runner(
         if not key:
             return None
         return SemrushMCPAgentRunner(api_key=key, model_config=model_config)
+
+    if agent_id == "canva":
+        from lib.runner import AgentRunner
+        from agents.canva.agent import AGENT_NAME, SYSTEM_PROMPT
+        from agents.canva.tools import make_tools, normalize_canva_access_token
+
+        token = normalize_canva_access_token(canva_access_token or "")
+        if not token:
+            return None
+        bid = (canva_brand_kit_id or "").strip() or None
+        return AgentRunner(
+            agent_name=AGENT_NAME,
+            system_prompt=SYSTEM_PROMPT,
+            tools=make_tools(token, default_brand_kit_id=bid),
+            model_config=model_config,
+        )
 
     return None

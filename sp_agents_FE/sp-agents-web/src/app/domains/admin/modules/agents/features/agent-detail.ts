@@ -77,14 +77,14 @@ function modelChoicesForProvider(
   ],
   template: `
     <div
-      class="@container mx-auto flex w-full max-w-4xl flex-auto flex-col gap-6 px-6 pt-2 lg:p-10 lg:pt-8"
+      class="@container mx-auto flex w-full max-w-4xl flex-auto flex-col gap-6 px-6 pt-2 pb-10 lg:p-10 lg:pb-12 lg:pt-8"
     >
       <a
         class="inline-flex items-center gap-1 text-sm text-neutral-600 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100"
-        routerLink="/admin/agents"
+        routerLink="/admin/sub-agents"
       >
         <mat-icon class="icon-size-4" svgIcon="arrow-left" />
-        All agents
+        All sub-agents
       </a>
 
       @if (displayAgent() === undefined) {
