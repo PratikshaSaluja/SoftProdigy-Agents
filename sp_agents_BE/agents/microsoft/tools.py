@@ -16,27 +16,30 @@ except ImportError:
 MAX_EXTRACTED_CHARS = 80_000
 
 
-def _microsoft_error_message(exc: httpx.HTTPStatusError, *, resource: str = "resource") -> str:
-    status = exc.response.status_code
-    try:
-        body = exc.response.json()
-        reason = body.get("error", {}).get("message", "")
-    except Exception:
-        reason = ""
+def _microsoft_error_message(exc: Exception, *, resource: str = "resource") -> str:
+    if isinstance(exc, httpx.HTTPStatusError):
+        status = exc.response.status_code
+        try:
+            body = exc.response.json()
+            reason = body.get("error", {}).get("message", "")
+        except Exception:
+            reason = ""
 
-    if status == 401:
-        return (
-            "ERROR 401 Unauthorized: The Microsoft access token is invalid or expired. "
-            "Ask the user to sign out and sign back in with Microsoft to refresh their session."
-        )
-    if status == 403:
-        return (
-            f"ERROR 403 Forbidden: {reason}. "
-            "Ensure OAuth scopes include Files.ReadWrite.All for this app."
-        )
-    if status == 404:
-        return f"ERROR 404 Not Found: The {resource} was not found. {reason}"
-    return f"ERROR {status}: {reason or exc}"
+        if status == 401:
+            return (
+                "ERROR 401 Unauthorized: The Microsoft access token is invalid or expired. "
+                "Ask the user to sign out and sign back in with Microsoft to refresh their session."
+            )
+        if status == 403:
+            return (
+                f"ERROR 403 Forbidden: {reason}. "
+                "Ensure OAuth scopes include Files.ReadWrite.All for this app."
+            )
+        if status == 404:
+            return f"ERROR 404 Not Found: The {resource} was not found. {reason}"
+        return f"ERROR {status}: {reason or exc}"
+    else:
+        return f"Network Error ({resource}): {str(exc) or type(exc).__name__}"
 
 
 def _truncate_text(text: str) -> tuple[str, bool]:
@@ -67,7 +70,7 @@ def make_tools(microsoft_access_token: str) -> list:
         try:
             url = f"https://graph.microsoft.com/v1.0/me/drive/root/search(q='{q}')"
             logger.info("microsoft search_drive_items request: %s", url)
-            async with httpx.AsyncClient() as client:
+            async with httpx.AsyncClient(http2=True, limits=httpx.Limits(max_keepalive_connections=0), timeout=60.0) as client:
                 resp = await client.get(
                     url,
                     headers=_headers,
@@ -75,7 +78,7 @@ def make_tools(microsoft_access_token: str) -> list:
                 )
                 resp.raise_for_status()
                 files = resp.json().get("value", [])
-        except httpx.HTTPStatusError as exc:
+        except Exception as exc:
             return _microsoft_error_message(exc, resource="OneDrive search")
             
         if not files:
@@ -101,7 +104,7 @@ def make_tools(microsoft_access_token: str) -> list:
         try:
             api_url = f"https://graph.microsoft.com/v1.0/shares/{encoded_url}/driveItem"
             logger.info("microsoft resolve_sharepoint_link request: %s", api_url)
-            async with httpx.AsyncClient() as client:
+            async with httpx.AsyncClient(http2=True, limits=httpx.Limits(max_keepalive_connections=0), timeout=60.0) as client:
                 resp = await client.get(
                     api_url,
                     headers=_headers,
@@ -109,7 +112,7 @@ def make_tools(microsoft_access_token: str) -> list:
                 )
                 resp.raise_for_status()
                 data = resp.json()
-        except httpx.HTTPStatusError as exc:
+        except Exception as exc:
             return _microsoft_error_message(exc, resource="SharePoint link")
             
         item_id = data.get("id")
@@ -129,7 +132,7 @@ def make_tools(microsoft_access_token: str) -> list:
         """
         try:
             logger.info("microsoft get_drive_item_download_url: item_id=%s", item_id)
-            async with httpx.AsyncClient() as client:
+            async with httpx.AsyncClient(http2=True, limits=httpx.Limits(max_keepalive_connections=0), timeout=60.0) as client:
                 resp = await client.get(
                     f"https://graph.microsoft.com/v1.0/drives/{drive_id}/items/{item_id}",
                     headers=_headers,
@@ -137,7 +140,7 @@ def make_tools(microsoft_access_token: str) -> list:
                 )
                 resp.raise_for_status()
                 data = resp.json()
-        except httpx.HTTPStatusError as exc:
+        except Exception as exc:
             return _microsoft_error_message(exc, resource="Drive item")
             
         download_url = data.get("@microsoft.graph.downloadUrl")
@@ -161,7 +164,7 @@ def make_tools(microsoft_access_token: str) -> list:
             
         try:
             logger.info("microsoft get_word_document: %s", doc_id)
-            async with httpx.AsyncClient(follow_redirects=True) as client:
+            async with httpx.AsyncClient(http2=True, limits=httpx.Limits(max_keepalive_connections=0), timeout=60.0, follow_redirects=True) as client:
                 # 1. Get metadata
                 meta_resp = await client.get(
                     f"https://graph.microsoft.com/v1.0/drives/{drive_id}/items/{doc_id}",
@@ -179,7 +182,7 @@ def make_tools(microsoft_access_token: str) -> list:
                 )
                 resp.raise_for_status()
                 file_bytes = resp.content
-        except httpx.HTTPStatusError as exc:
+        except Exception as exc:
             return _microsoft_error_message(exc, resource="Word document")
 
         try:
@@ -207,7 +210,7 @@ def make_tools(microsoft_access_token: str) -> list:
         """
         try:
             logger.info("microsoft get_excel_workbook_info: %s", item_id)
-            async with httpx.AsyncClient() as client:
+            async with httpx.AsyncClient(http2=True, limits=httpx.Limits(max_keepalive_connections=0), timeout=60.0) as client:
                 # Get meta for name
                 meta_resp = await client.get(
                     f"https://graph.microsoft.com/v1.0/drives/{drive_id}/items/{item_id}",
@@ -225,7 +228,7 @@ def make_tools(microsoft_access_token: str) -> list:
                 )
                 ws_resp.raise_for_status()
                 sheets = ws_resp.json().get("value", [])
-        except httpx.HTTPStatusError as exc:
+        except Exception as exc:
             return _microsoft_error_message(exc, resource="Excel workbook")
             
         sheet_info = "\n".join(
@@ -242,7 +245,7 @@ def make_tools(microsoft_access_token: str) -> list:
         """
         try:
             logger.info("microsoft read_excel_range: item_id=%s sheet=%s range=%s", item_id, sheet_name, range_address)
-            async with httpx.AsyncClient() as client:
+            async with httpx.AsyncClient(http2=True, limits=httpx.Limits(max_keepalive_connections=0), timeout=60.0) as client:
                 resp = await client.get(
                     f"https://graph.microsoft.com/v1.0/drives/{drive_id}/items/{item_id}"
                     f"/workbook/worksheets/{sheet_name}/range(address='{range_address}')",
@@ -251,7 +254,7 @@ def make_tools(microsoft_access_token: str) -> list:
                 )
                 resp.raise_for_status()
                 data = resp.json()
-        except httpx.HTTPStatusError as exc:
+        except Exception as exc:
             return _microsoft_error_message(exc, resource="Excel range")
             
         values = data.get("text", [])
@@ -271,7 +274,7 @@ def make_tools(microsoft_access_token: str) -> list:
         body = {"values": rows}
         try:
             logger.info("microsoft write_excel_range: item_id=%s sheet=%s range=%s", item_id, sheet_name, range_address)
-            async with httpx.AsyncClient() as client:
+            async with httpx.AsyncClient(http2=True, limits=httpx.Limits(max_keepalive_connections=0), timeout=60.0) as client:
                 resp = await client.patch(
                     f"https://graph.microsoft.com/v1.0/drives/{drive_id}/items/{item_id}"
                     f"/workbook/worksheets/{sheet_name}/range(address='{range_address}')",
@@ -280,7 +283,7 @@ def make_tools(microsoft_access_token: str) -> list:
                     timeout=15,
                 )
                 resp.raise_for_status()
-        except httpx.HTTPStatusError as exc:
+        except Exception as exc:
             return _microsoft_error_message(exc, resource="Excel write range")
             
         return f"Successfully wrote {len(rows)} rows to {sheet_name}!{range_address}."
@@ -293,7 +296,7 @@ def make_tools(microsoft_access_token: str) -> list:
         """
         try:
             logger.info("microsoft create_share_link: item_id=%s", item_id)
-            async with httpx.AsyncClient() as client:
+            async with httpx.AsyncClient(http2=True, limits=httpx.Limits(max_keepalive_connections=0), timeout=60.0) as client:
                 resp = await client.post(
                     f"https://graph.microsoft.com/v1.0/drives/{drive_id}/items/{item_id}/createLink",
                     headers={**_headers, "Content-Type": "application/json"},
@@ -302,7 +305,7 @@ def make_tools(microsoft_access_token: str) -> list:
                 )
                 resp.raise_for_status()
                 data = resp.json()
-        except httpx.HTTPStatusError as exc:
+        except Exception as exc:
             return _microsoft_error_message(exc, resource="Share link creation")
             
         link = data.get("link", {}).get("webUrl")
@@ -311,22 +314,23 @@ def make_tools(microsoft_access_token: str) -> list:
         return f"Public Link: {link}"
 
     @tool
-    async def send_teams_birthday_webhook(name: str, date_of_birth: str, personalized_birthday_message: str, banner_url: str = "") -> str:
-        """Send a birthday message to the configured Microsoft Teams webhook.
+    async def send_teams_event_webhook(name: str, event_date: str, heading: str, personalized_message: str, banner_url: str = "", force_send: bool = False) -> str:
+        """Send an event message to the configured Microsoft Teams webhook.
         
-        Use this tool to send a birthday message template.
-        Provide the person's name, date_of_birth (MUST be in YYYY-MM-DD format), a personalized_birthday_message (generate a unique, thoughtful, 3-4 line paragraph), and optionally a banner_url (image link).
-        The tool will automatically verify if the date_of_birth matches today's date. If it doesn't, it will skip sending.
+        Use this tool to send a message template for any event (e.g., Birthday, Work Anniversary, Festival).
+        Provide the person's name, event_date (MUST be in YYYY-MM-DD format), a dynamic heading (e.g. "**Happy Work Anniversary {name}!** 💼"), a personalized_message (generate a unique, thoughtful, 3-4 line paragraph), and optionally a banner_url (image link).
+        The tool will automatically verify if the event_date matches today's date. If it doesn't, it will skip sending, unless force_send is True.
         """
         try:
-            # Parse the date using the strict format required
-            dob_parsed = datetime.datetime.strptime(date_of_birth, "%Y-%m-%d")
-            today = datetime.datetime.now()
-            if dob_parsed.month != today.month or dob_parsed.day != today.day:
-                return f"Skipped: {name}'s birthday ({date_of_birth}) is not today."
+            if not force_send:
+                # Parse the date using the strict format required
+                date_parsed = datetime.datetime.strptime(event_date, "%Y-%m-%d")
+                today = datetime.datetime.now()
+                if date_parsed.month != today.month or date_parsed.day != today.day:
+                    return f"Skipped: {name}'s event ({event_date}) is not today."
         except Exception as e:
-            logger.warning("Could not parse date of birth '%s' for %s: %s", date_of_birth, name, e)
-            return f"ERROR: Could not parse date of birth '{date_of_birth}'. Please provide it in exactly YYYY-MM-DD format."
+            logger.warning("Could not parse event date '%s' for %s: %s", event_date, name, e)
+            return f"ERROR: Could not parse event date '{event_date}'. Please provide it in exactly YYYY-MM-DD format."
 
         webhook_url = os.environ.get("TEAMS_WEBHOOK_URL")
         if not webhook_url:
@@ -336,14 +340,14 @@ def make_tools(microsoft_access_token: str) -> list:
         card_body = [
             {
                 "type": "TextBlock",
-                "text": f"**Wishing you a very Happy Birthday {name}!** 🎉",
+                "text": heading,
                 "weight": "Bolder",
                 "size": "Large",
                 "wrap": True
             },
             {
                 "type": "TextBlock",
-                "text": personalized_birthday_message,
+                "text": personalized_message,
                 "wrap": True,
                 "size": "Default",
                 "weight": "Default"
@@ -372,15 +376,15 @@ def make_tools(microsoft_access_token: str) -> list:
         }
 
         try:
-            logger.info("microsoft send_teams_birthday_webhook for: %s", name)
-            async with httpx.AsyncClient() as client:
+            logger.info("microsoft send_teams_event_webhook for: %s", name)
+            async with httpx.AsyncClient(http2=True, limits=httpx.Limits(max_keepalive_connections=0), timeout=60.0) as client:
                 response = await client.post(webhook_url, json=teams_payload, timeout=10.0)
                 response.raise_for_status()
         except Exception as e:
             logger.error(f"Failed to send Teams webhook for {name}: {e}")
             return f"Failed to send message for {name}: {str(e)}"
             
-        return f"Successfully sent birthday message for {name} to Teams."
+        return f"Successfully sent event message for {name} to Teams."
 
     return [
         search_drive_items,
@@ -391,5 +395,5 @@ def make_tools(microsoft_access_token: str) -> list:
         read_excel_range,
         write_excel_range,
         create_share_link,
-        send_teams_birthday_webhook,
+        send_teams_event_webhook,
     ]

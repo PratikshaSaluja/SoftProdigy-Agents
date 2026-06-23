@@ -86,6 +86,19 @@ export const NAVIGATION: NavigationItem[] = [
       },
     ],
   },
+  {
+    id: 'records',
+    label: 'Records',
+    children: [
+      {
+        id: 'records/new',
+        label: 'Add Record',
+        icon: 'plus',
+        route: '/admin/records/new',
+        activeOptions: { exact: true },
+      },
+    ],
+  },
   /*
   {
     id: 'clients',

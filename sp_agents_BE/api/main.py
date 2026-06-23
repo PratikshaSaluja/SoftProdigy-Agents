@@ -7,8 +7,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from api.routes import capture, chat, clients, canva_integrations, memories, orchestrator_agents, seo_brief, workflows
-
+from api.routes import capture, chat, clients, canva_integrations, memories, orchestrator_agents, seo_brief, workflows, records
 
 def _configure_app_logging() -> None:
     api_log = logging.getLogger("api")
@@ -57,7 +56,7 @@ app.include_router(workflows.router)
 app.include_router(clients.router)
 app.include_router(memories.router)
 app.include_router(capture.router)
-
+app.include_router(records.router)
 
 @app.exception_handler(ValueError)
 async def value_error_handler(request: Request, exc: ValueError) -> JSONResponse:
