@@ -20,6 +20,7 @@ from lib.chat_models import (
     UpdateTitleRequest,
 )
 from lib.chat_repo import ChatRepo
+from lib.microsoft_auth import get_microsoft_access_token
 
 logger = logging.getLogger(__name__)
 
@@ -43,8 +44,8 @@ def _google_access_token_from_request(request: Request, body: SendMessageRequest
     return None
 
 
-def _microsoft_access_token_from_request(request: Request, body: SendMessageRequest) -> str | None:
-    """Prefer X-Microsoft-Token header; fall back to JSON body, then to environment variable."""
+async def _microsoft_access_token_from_request(request: Request, body: SendMessageRequest) -> str | None:
+    """Prefer X-Microsoft-Token header; fall back to JSON body, then to environment variable or OAuth fetch."""
     raw = request.headers.get("x-microsoft-token")
     if raw:
         s = raw.strip()
@@ -55,13 +56,8 @@ def _microsoft_access_token_from_request(request: Request, body: SendMessageRequ
         if s:
             return s
     
-    env_token = os.environ.get("MICROSOFT_ACCESS_TOKEN")
-    if env_token:
-        s = env_token.strip()
-        if s:
-            return s
-            
-    return None
+    # Dynamically fetch (and cache) token via Client Credentials, or fallback to legacy .env var
+    return await get_microsoft_access_token()
 
 
 def _asana_access_token_from_env() -> str | None:
@@ -263,7 +259,7 @@ async def send_message(
 
     google_token = _google_access_token_from_request(request, body)
     has_google_token = bool(google_token)
-    microsoft_token = _microsoft_access_token_from_request(request, body)
+    microsoft_token = await _microsoft_access_token_from_request(request, body)
     has_microsoft_token = bool(microsoft_token)
     asana_token = _asana_access_token_from_env()
     has_asana_token = bool(asana_token)

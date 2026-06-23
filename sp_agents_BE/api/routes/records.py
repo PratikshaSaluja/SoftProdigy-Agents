@@ -2,33 +2,32 @@ import os
 import base64
 import logging
 import httpx
-from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
+from fastapi import APIRouter, HTTPException, Form, File, UploadFile
+from lib.microsoft_auth import get_microsoft_access_token
 
 router = APIRouter(prefix="/records", tags=["Records"])
 logger = logging.getLogger(__name__)
-
-class RecordCreate(BaseModel):
-    name: str
-    date: str
-    event: str
-    banner_url: str | None = None
 
 def _encode_sharepoint_link(url: str) -> str:
     encoded_b64 = base64.b64encode(url.encode("utf-8")).decode("utf-8")
     return "u!" + encoded_b64.rstrip("=").replace("/", "_").replace("+", "-")
 
 @router.post("")
-async def create_record(record: RecordCreate):
+async def create_record(
+    name: str = Form(...),
+    date: str = Form(...),
+    event: str = Form(...),
+    banner: UploadFile | None = File(None)
+):
     excel_link = os.environ.get("EXCEL_FILE_LINK")
     if not excel_link:
         excel_link = os.environ.get("EXCEL_LINK")
     if not excel_link:
         raise HTTPException(status_code=500, detail="EXCEL_FILE_LINK environment variable is not set")
 
-    access_token = os.environ.get("MICROSOFT_ACCESS_TOKEN")
+    access_token = await get_microsoft_access_token()
     if not access_token:
-        raise HTTPException(status_code=500, detail="MICROSOFT_ACCESS_TOKEN is not set")
+        raise HTTPException(status_code=500, detail="Microsoft OAuth credentials missing or failed to fetch access token")
     
     headers = {"Authorization": f"Bearer {access_token}"}
     
@@ -52,6 +51,35 @@ async def create_record(record: RecordCreate):
         except Exception as e:
             logger.error(f"Failed to resolve Excel link: {e}")
             raise HTTPException(status_code=400, detail="Could not resolve the provided Excel link. Ensure it is a valid SharePoint sharing link.")
+
+        final_banner_url = ""
+        # 1.5. If banner is provided, upload it and get link
+        if banner and banner.filename:
+            try:
+                file_bytes = await banner.read()
+                upload_url = f"https://graph.microsoft.com/v1.0/drives/{drive_id}/root:/Banners/{banner.filename}:/content"
+                up_resp = await client.put(
+                    upload_url,
+                    headers={**headers, "Content-Type": banner.content_type or "application/octet-stream"},
+                    content=file_bytes
+                )
+                up_resp.raise_for_status()
+                up_data = up_resp.json()
+                banner_item_id = up_data["id"]
+                
+                # Create public link
+                link_url = f"https://graph.microsoft.com/v1.0/drives/{drive_id}/items/{banner_item_id}/createLink"
+                link_resp = await client.post(
+                    link_url,
+                    headers={**headers, "Content-Type": "application/json"},
+                    json={"type": "view", "scope": "anonymous"}
+                )
+                link_resp.raise_for_status()
+                link_data = link_resp.json()
+                final_banner_url = link_data.get("link", {}).get("webUrl", "")
+            except Exception as e:
+                logger.error(f"Failed to upload banner or create link: {e}")
+                raise HTTPException(status_code=500, detail="Failed to upload banner image and generate sharing link.")
 
         # 2. Get the first worksheet
         try:
@@ -91,8 +119,7 @@ async def create_record(record: RecordCreate):
             
         # 4. Write the new row
         try:
-            # We will write to A{next_row}:D{next_row}
-            row_data = [[record.name, record.date, record.event, record.banner_url or ""]]
+            row_data = [[name, date, event, final_banner_url]]
             write_url = f"https://graph.microsoft.com/v1.0/drives/{drive_id}/items/{item_id}/workbook/worksheets/{sheet_id}/range(address='A{next_row}:D{next_row}')"
             
             patch_resp = await client.patch(
