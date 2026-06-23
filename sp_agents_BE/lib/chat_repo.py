@@ -107,6 +107,23 @@ class ChatRepo:
             )
             await session.commit()
 
+    async def delete_all_conversations(self, user_id: str) -> None:
+        async with async_session_maker() as session:
+            stmt = select(Conversation.id).where(Conversation.user_id == user_id)
+            result = await session.execute(stmt)
+            conversation_ids = result.scalars().all()
+            
+            if not conversation_ids:
+                return
+
+            await session.execute(
+                delete(Message).where(Message.conversation_id.in_(conversation_ids))
+            )
+            await session.execute(
+                delete(Conversation).where(Conversation.user_id == user_id)
+            )
+            await session.commit()
+
     async def add_message(
         self,
         conversation_id: str,

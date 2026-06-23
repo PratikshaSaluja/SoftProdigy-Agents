@@ -172,4 +172,8 @@ export class ChatService {
       `${this.base}/chat/conversations/${conversationId}`,
     );
   }
+
+  deleteAllConversations(): Observable<void> {
+    return this.http.delete<void>(`${this.base}/chat/conversations`);
+  }
 }

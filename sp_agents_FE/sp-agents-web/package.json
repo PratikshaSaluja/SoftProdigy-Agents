@@ -6,10 +6,10 @@
   "license": "https://themeforest.net/licenses/standard",
   "author": "Sercan Yemen <hi@srcn.dev> (https://themeforest.net/user/srcn)",
   "scripts": {
-    "build": "ng build sp-agents-web",
+    "build": "node init && ng build sp-agents-web",
     "lint": "ng lint",
     "ng": "ng",
-    "start": "ng serve sp-agents-web --no-hmr --port=3873",
+    "start": "node init && ng serve sp-agents-web --no-hmr --port=3873",
     "test": "ng test sp-agents-web",
     "watch": "ng build --watch --configuration development"
   },
