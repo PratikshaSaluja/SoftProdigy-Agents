@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Happy Birthday Card 5</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800;900&display=swap');
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: 'Montserrat', sans-serif;
+            background-color: #ffffff;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+        }
+
+        .card {
+            width: 1200px;
+            height: 600px;
+            background-color: #ffffff;
+            position: relative;
+            overflow: hidden;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.1);
+            border: 1px solid #eaeaea;
+        }
+
+        /* Abstract Shapes */
+        .corner-maroon {
+            position: absolute;
+            top: -60px;
+            left: -60px;
+            width: 180px;
+            height: 180px;
+            background-color: #7b1113;
+            border-radius: 50%;
+            z-index: 2;
+        }
+
+        .corner-stripes {
+            position: absolute;
+            bottom: -80px;
+            right: -80px;
+            width: 300px;
+            height: 300px;
+            background: repeating-linear-gradient(
+                -45deg,
+                #964315,
+                #964315 15px,
+                transparent 15px,
+                transparent 30px
+            );
+            z-index: 2;
+        }
+
+        /* Dot Grids */
+        .dot-grid-tr {
+            position: absolute;
+            top: 20px;
+            right: 150px;
+            width: 120px;
+            height: 60px;
+            background-image: radial-gradient(#999 20%, transparent 20%);
+            background-size: 15px 15px;
+            z-index: 1;
+        }
+
+        .dot-grid-bl {
+            position: absolute;
+            bottom: 30px;
+            left: 200px;
+            width: 120px;
+            height: 45px;
+            background-image: radial-gradient(#999 20%, transparent 20%);
+            background-size: 15px 15px;
+            z-index: 1;
+        }
+
+        /* Profile Area (Right side large circle) */
+        .profile-container {
+            position: absolute;
+            right: 60px;
+            top: 25px;
+            width: 550px;
+            height: 550px;
+            border-radius: 50%;
+            overflow: hidden;
+            z-index: 5;
+            background-color: #f0f0f0;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.05);
+        }
+
+        .profile-container img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            object-position: center top; 
+        }
+
+        /* Content Area */
+        .content {
+            position: absolute;
+            left: 0;
+            top: 0;
+            width: 650px;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 10;
+            padding: 0 40px;
+        }
+
+        .logo {
+            font-size: 30px;
+            font-weight: 800;
+            color: #000;
+            margin-bottom: 30px;
+            letter-spacing: -0.5px;
+        }
+
+        .logo .brand-p {
+            color: #ef5a24;
+        }
+
+        .title-area {
+            text-align: center;
+        }
+
+        .happy, .birthday {
+            font-size: 75px;
+            font-weight: 900;
+            color: #000;
+            line-height: 1.05;
+            letter-spacing: 1px;
+        }
+
+        .name-text {
+            font-size: 55px;
+            font-weight: 900;
+            color: #5a6a9c;
+            margin-top: 10px;
+            line-height: 1.1;
+            text-transform: uppercase;
+            letter-spacing: 1.5px;
+        }
+
+        .message {
+            font-size: 20px;
+            font-weight: 500;
+            color: #444;
+            text-align: center;
+            margin-top: 30px;
+            line-height: 1.6;
+            max-width: 500px;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="card">
+        <!-- Abstract Shapes & Textures -->
+        <div class="corner-maroon"></div>
+        <div class="corner-stripes"></div>
+        <div class="dot-grid-tr"></div>
+        <div class="dot-grid-bl"></div>
+
+        <!-- Profile Area -->
+        <div class="profile-container">
+            <img src="{{profile_image_url}}" alt="{{name}} Profile">
+        </div>
+
+        <!-- Content Area -->
+        <div class="content">
+            <div class="logo">Soft<span class="brand-p">P</span>rodigy</div>
+            
+            <div class="title-area">
+                <div class="happy">HAPPY</div>
+                <div class="birthday">BIRTHDAY</div>
+                <div class="name-text">{{name}}</div>
+            </div>
+            
+            <div class="message">
+                {{message}}
+            </div>
+        </div>
+    </div>
+
+</body>
+</html>

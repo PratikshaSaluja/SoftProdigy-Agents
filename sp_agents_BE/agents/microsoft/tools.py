@@ -3,6 +3,7 @@ import base64
 import logging
 import os
 import datetime
+import uuid
 import httpx
 from langchain_core.tools import tool
 
@@ -336,29 +337,34 @@ def make_tools(microsoft_access_token: str) -> list:
         if not webhook_url:
             return "ERROR: TEAMS_WEBHOOK_URL environment variable is not set."
             
-        # The Teams workflow template requires an Adaptive Card payload
-        card_body = [
-            {
-                "type": "TextBlock",
-                "text": heading,
-                "weight": "Bolder",
-                "size": "Large",
-                "wrap": True
-            },
-            {
-                "type": "TextBlock",
-                "text": personalized_message,
-                "wrap": True,
-                "size": "Default",
-                "weight": "Default"
-            }
-        ]
-        
         if banner_url and str(banner_url).strip():
-            card_body.append({
-                "type": "Image",
-                "url": str(banner_url).strip()
-            })
+            # If we have a custom banner, it already contains the personalized message.
+            # Send just the image so it looks like the beautiful card rather than a generic Teams card.
+            card_body = [
+                {
+                    "type": "Image",
+                    "url": str(banner_url).strip(),
+                    "size": "Stretch"
+                }
+            ]
+        else:
+            # Fallback text card if no banner was generated
+            card_body = [
+                {
+                    "type": "TextBlock",
+                    "text": heading,
+                    "weight": "Bolder",
+                    "size": "Large",
+                    "wrap": True
+                },
+                {
+                    "type": "TextBlock",
+                    "text": personalized_message,
+                    "wrap": True,
+                    "size": "Default",
+                    "weight": "Default"
+                }
+            ]
 
         teams_payload = {
             "type": "message",
@@ -386,6 +392,99 @@ def make_tools(microsoft_access_token: str) -> list:
             
         return f"Successfully sent event message for {name} to Teams."
 
+    @tool
+    async def generate_dynamic_banner(name: str, message: str, profile_image_url: str, drive_id: str) -> str:
+        """Generate a customized dynamic banner image and return its public URL.
+        
+        This tool takes the person's name, the personalized message, their profile image URL, and a drive_id, 
+        generates an HTML-based banner using Playwright, uploads the generated image to the specified OneDrive/SharePoint drive, 
+        and returns a public share link. Use this public link as the banner_url in send_teams_event_webhook.
+        """
+        try:
+            import random
+            from playwright.async_api import async_playwright
+        except ImportError:
+            return "ERROR: playwright is not installed. Please run pip install playwright."
+
+        templates = ["birthday_card.html", "birthday_card_2.html", "birthday_card_3.html", "birthday_card_4.html", "birthday_card_5.html"]
+        chosen_template = random.choice(templates)
+        template_path = os.path.join(os.path.dirname(__file__), "templates", chosen_template)
+        try:
+            with open(template_path, "r", encoding="utf-8") as f:
+                html_content = f.read()
+        except FileNotFoundError:
+            return f"ERROR: Template file not found at {template_path}"
+
+        formatted_message = str(message).replace("\n", "<br>")
+        html_content = html_content.replace("{{name}}", name.upper())
+        html_content = html_content.replace("{{message}}", formatted_message)
+        
+        # Embed the image as base64 so it renders reliably in Playwright without Content-Disposition issues
+        try:
+            if profile_image_url.startswith("http"):
+                async with httpx.AsyncClient(timeout=15.0, follow_redirects=True) as client:
+                    img_resp = await client.get(profile_image_url)
+                    img_resp.raise_for_status()
+                    img_b64 = base64.b64encode(img_resp.content).decode("utf-8")
+                    content_type = img_resp.headers.get("content-type", "image/jpeg")
+                    profile_image_url = f"data:{content_type};base64,{img_b64}"
+        except Exception as exc:
+            logger.warning("Failed to fetch profile image for base64 embedding: %s", exc)
+            
+        html_content = html_content.replace("{{profile_image_url}}", profile_image_url)
+
+        try:
+            async with async_playwright() as p:
+                browser = await p.chromium.launch(headless=True)
+                page = await browser.new_page(viewport={"width": 1200, "height": 600})
+                await page.set_content(html_content, wait_until="networkidle")
+                # Ensure the fonts and images load
+                await page.wait_for_timeout(1000) 
+                screenshot_bytes = await page.screenshot(type="png", full_page=True)
+                await browser.close()
+        except Exception as exc:
+            logger.error("Failed to generate image via Playwright: %s", exc)
+            return f"ERROR generating image: {str(exc)}"
+
+        filename = f"{uuid.uuid4().hex[:8]}_banner.png"
+        try:
+            logger.info("microsoft upload_banner to drive_id: %s, filename: %s", drive_id, filename)
+            async with httpx.AsyncClient(http2=True, limits=httpx.Limits(max_keepalive_connections=0), timeout=60.0) as client:
+                upload_resp = await client.put(
+                    f"https://graph.microsoft.com/v1.0/drives/{drive_id}/root:/Event_Banners/{filename}:/content",
+                    headers={**_headers, "Content-Type": "image/png"},
+                    content=screenshot_bytes,
+                    timeout=30,
+                )
+                upload_resp.raise_for_status()
+                data = upload_resp.json()
+        except Exception as exc:
+            return _microsoft_error_message(exc, resource="OneDrive upload")
+
+        item_id = data.get("id")
+        drive_id = data.get("parentReference", {}).get("driveId")
+        if not item_id or not drive_id:
+            return "Failed to upload banner to OneDrive (missing drive/item ID in response)."
+
+        try:
+            logger.info("microsoft fetching downloadUrl for uploaded banner: item_id=%s", item_id)
+            async with httpx.AsyncClient(http2=True, limits=httpx.Limits(max_keepalive_connections=0), timeout=60.0) as client:
+                resp = await client.get(
+                    f"https://graph.microsoft.com/v1.0/drives/{drive_id}/items/{item_id}",
+                    headers=_headers,
+                    timeout=15,
+                )
+                resp.raise_for_status()
+                item_data = resp.json()
+        except Exception as exc:
+            return _microsoft_error_message(exc, resource="Fetching banner download URL")
+
+        link = item_data.get("@microsoft.graph.downloadUrl")
+        if not link:
+            return "Failed to get direct download URL for the banner."
+            
+        return f"Public Link: {link}"
+
     return [
         search_drive_items,
         resolve_sharepoint_link,
@@ -396,4 +495,5 @@ def make_tools(microsoft_access_token: str) -> list:
         write_excel_range,
         create_share_link,
         send_teams_event_webhook,
+        generate_dynamic_banner,
     ]

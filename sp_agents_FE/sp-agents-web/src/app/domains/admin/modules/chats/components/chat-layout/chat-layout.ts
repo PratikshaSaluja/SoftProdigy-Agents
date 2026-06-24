@@ -116,7 +116,7 @@ const AUTO_AGENT: Agent = {
                 mat-stroked-button
                 color="warn"
                 class="w-full !justify-center gap-2 mt-2"
-                (click)="onDeleteAllChatsClick()"
+               
               >
                 <mat-icon class="text-base" svgIcon="trash-2" />
                 Delete all
@@ -684,33 +684,33 @@ export class ChatLayout implements OnInit {
     this.stream
       .sendMessage(conversationId, content, agentId, clientCtx)
       .subscribe({
-      next: (event) => {
-        if (event.type === 'meta') {
+        next: (event) => {
+          if (event.type === 'meta') {
+            this.pendingMessage.update((p) =>
+              p ? { ...p, agentId: event.agent_id } : p,
+            );
+          } else if (event.type === 'step') {
+            this.pendingMessage.update((p) =>
+              p ? { ...p, steps: [...p.steps, event.label] } : p,
+            );
+          } else if (event.type === 'result') {
+            this.pendingMessage.update((p) =>
+              p ? { ...p, content: event.data as string | Record<string, unknown> } : p,
+            );
+          } else if (event.type === 'error') {
+            this.pendingMessage.update((p) =>
+              p ? { ...p, error: event.message, isStreaming: false } : p,
+            );
+          }
+        },
+        complete: () => this.finishStream(conversationId),
+        error: () => {
           this.pendingMessage.update((p) =>
-            p ? { ...p, agentId: event.agent_id } : p,
+            p ? { ...p, error: 'Connection error.', isStreaming: false } : p,
           );
-        } else if (event.type === 'step') {
-          this.pendingMessage.update((p) =>
-            p ? { ...p, steps: [...p.steps, event.label] } : p,
-          );
-        } else if (event.type === 'result') {
-          this.pendingMessage.update((p) =>
-            p ? { ...p, content: event.data as string | Record<string, unknown> } : p,
-          );
-        } else if (event.type === 'error') {
-          this.pendingMessage.update((p) =>
-            p ? { ...p, error: event.message, isStreaming: false } : p,
-          );
-        }
-      },
-      complete: () => this.finishStream(conversationId),
-      error: () => {
-        this.pendingMessage.update((p) =>
-          p ? { ...p, error: 'Connection error.', isStreaming: false } : p,
-        );
-        this.isStreaming.set(false);
-      },
-    });
+          this.isStreaming.set(false);
+        },
+      });
   }
 
   private finishStream(conversationId: string): void {

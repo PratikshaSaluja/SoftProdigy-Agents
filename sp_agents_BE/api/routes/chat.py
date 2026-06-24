@@ -444,6 +444,11 @@ async def send_message(
         raise HTTPException(status_code=400, detail=f"Unknown agent: {effective_agent_id}")
 
     user_message = body.content
+    
+    from datetime import datetime
+    today_str = datetime.now().strftime('%Y-%m-%d (%A, %B %d, %Y)')
+    user_message = f"[System Context: Today's exact date is {today_str}. Please use this when checking current events, birthdays, or any date-related logic.]\n\n" + user_message
+
     if sel and effective_agent_id == "client_agent":
         cr = ClientRepo()
         if await cr.assert_access(sel, uid):
