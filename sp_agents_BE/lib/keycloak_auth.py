@@ -75,10 +75,13 @@ async def verify_access_token(token: str) -> dict[str, Any]:
             options={"verify_aud": False},
         )
     except JWTError as exc:
+        print(f"JWTError: {exc}")
         raise ValueError("Invalid or expired token") from exc
     if not _audience_ok(claims):
+        print(f"Audience mismatch: expected {_expected_client_id()}, got {claims.get('aud')} or azp {claims.get('azp')}")
         raise ValueError("Invalid token audience")
     sub = claims.get("sub")
     if not sub or not isinstance(sub, str):
+        print(f"Missing sub claim: claims={claims}")
         raise ValueError("Token missing sub claim")
     return claims

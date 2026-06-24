@@ -14,6 +14,7 @@ async def get_current_user(
         claims = await verify_access_token(credentials.credentials)
         return str(claims["sub"])
     except Exception as exc:
+        print(f"Auth error: {exc}")
         raise HTTPException(
             status_code=401,
             detail="Invalid or expired token",
