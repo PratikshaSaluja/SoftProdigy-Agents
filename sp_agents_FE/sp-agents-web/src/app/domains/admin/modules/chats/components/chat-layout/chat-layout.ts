@@ -116,7 +116,7 @@ const AUTO_AGENT: Agent = {
                 mat-stroked-button
                 color="warn"
                 class="w-full !justify-center gap-2 mt-2"
-               
+                (click)="onDeleteAllConversationsClick($event)"
               >
                 <mat-icon class="text-base" svgIcon="trash-2" />
                 Delete all
@@ -576,6 +576,31 @@ export class ChatLayout implements OnInit {
     ref.afterClosed().subscribe((confirmed) => {
       if (!confirmed) return;
       this.deleteConversation(conv.id);
+    });
+  }
+
+  deleteAllConversations(): void {
+    this.chat.deleteAllConversations().subscribe(() => {
+      this.conversations.set([]);
+      void this.router.navigate(['/admin/chats']);
+    });
+  }
+
+  onDeleteAllConversationsClick(event: Event): void {
+    event.preventDefault();
+    event.stopPropagation();
+    const ref = this.dialog.open(ClientConfirmDialog, {
+      width: '400px',
+      data: {
+        title: 'Delete all conversations?',
+        message: 'Permanently delete all your conversations? This cannot be undone.',
+        confirmLabel: 'Delete All',
+        destructive: true,
+      },
+    });
+    ref.afterClosed().subscribe((confirmed) => {
+      if (!confirmed) return;
+      this.deleteAllConversations();
     });
   }
 
