@@ -19,6 +19,13 @@ def _configure_app_logging() -> None:
         api_log.addHandler(handler)
         api_log.propagate = False
 
+    # ADD GLOBAL FILE LOGGING FOR DEBUGGING
+    root_log = logging.getLogger()
+    root_log.setLevel(logging.INFO)
+    file_handler = logging.FileHandler("/home/user/SoftProdigy-Agents/sp_agents_BE/app_debug.log")
+    file_handler.setLevel(logging.INFO)
+    file_handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s [%(name)s] %(message)s"))
+    root_log.addHandler(file_handler)
 
 _configure_app_logging()
 

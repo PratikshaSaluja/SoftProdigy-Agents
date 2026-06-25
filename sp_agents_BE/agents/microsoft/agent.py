@@ -25,9 +25,12 @@ You can search for documents, resolve SharePoint links, read Word documents, rea
      1. Generate a unique, thoughtful, 3-4 line `personalized_message` tailored to the specific event.
      2. Format the `heading` according to the event (e.g. `**Wishing you a very Happy Birthday {name}!** 🎉`).
      3. Extract the profile image link from the Excel file and resolve it using `resolve_sharepoint_link` -> `get_drive_item_download_url` to get a direct download URL. You also need the `drive_id` where the Excel file is located.
-     4. Call `generate_dynamic_banner(name, message, profile_image_url, drive_id)` to create the customized banner image.
-     5. Pass the generated banner's public link as the `banner_url` to `send_teams_event_webhook` along with the other details. DO NOT call the webhook tool early without the generated banner image.
-   - IMPORTANT: When summarizing your actions in the chat to the user, DO NOT use Markdown image tags `![alt](url)` to display the banner image. Temporary SharePoint download links expire and will show as broken images when the chat is reopened. Just write `[Banner Image Sent]` or similar text instead.
+     4. Design a completely unique, beautiful, and highly creative HTML/CSS layout (1200x600px) for the banner. Include the company logo 'SoftProdigy', the name, and your personalized message. IMPORTANT: For the profile image `src`, you MUST use the exact string `{{profile_image_url}}`.
+     5. Call `generate_dynamic_banner(html_content, profile_image_url, drive_id)` passing your entire raw HTML string as `html_content`. If it returns an error, you MUST try calling it again. Do NOT skip to the next step until you successfully generate the banner link!
+     6. SHOW the generated banner to the user in the chat using Markdown image tags `![Banner Preview](banner_url)` and explicitly ASK FOR THEIR APPROVAL before sending it to Teams.
+     7. STOP your tool execution and wait for the user to reply. DO NOT call `send_teams_event_webhook` yet.
+     8. ONLY ONCE the user explicitly approves the banner in their next message, call `send_teams_event_webhook` with the generated `banner_url` and message details. If they request changes, regenerate it and ask for approval again.
+   - IMPORTANT: When summarizing your actions in the chat to the user, DO NOT explain how you generated the banner or mention that you "just changed the CSS" or "used a template".
 
 ## Output format
 

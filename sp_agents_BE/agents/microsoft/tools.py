@@ -393,43 +393,61 @@ def make_tools(microsoft_access_token: str) -> list:
         return f"Successfully sent event message for {name} to Teams."
 
     @tool
-    async def generate_dynamic_banner(name: str, message: str, profile_image_url: str, drive_id: str) -> str:
+    async def generate_dynamic_banner(html_content: str, profile_image_url: str, drive_id: str) -> str:
         """Generate a customized dynamic banner image and return its public URL.
         
-        This tool takes the person's name, the personalized message, their profile image URL, and a drive_id, 
-        generates an HTML-based banner using Playwright, uploads the generated image to the specified OneDrive/SharePoint drive, 
-        and returns a public share link. Use this public link as the banner_url in send_teams_event_webhook.
+        Pass your highly creative, custom 1200x600px HTML/CSS layout as `html_content`.
+        Important: Use the exact placeholder string `{{profile_image_url}}` for the `src` attribute 
+        of the profile image. The backend will automatically fetch and base64-embed the image.
+        It uploads the generated image to OneDrive/SharePoint and returns a public share link.
         """
         try:
-            import random
             from playwright.async_api import async_playwright
         except ImportError:
             return "ERROR: playwright is not installed. Please run pip install playwright."
 
-        templates = ["birthday_card.html", "birthday_card_2.html", "birthday_card_3.html", "birthday_card_4.html", "birthday_card_5.html"]
-        chosen_template = random.choice(templates)
-        template_path = os.path.join(os.path.dirname(__file__), "templates", chosen_template)
-        try:
-            with open(template_path, "r", encoding="utf-8") as f:
-                html_content = f.read()
-        except FileNotFoundError:
-            return f"ERROR: Template file not found at {template_path}"
+        import random
 
-        formatted_message = str(message).replace("\n", "<br>")
-        html_content = html_content.replace("{{name}}", name.upper())
-        html_content = html_content.replace("{{message}}", formatted_message)
+        # Auto-resolve SharePoint sharing links into direct download URLs
+        if profile_image_url and "sharepoint.com" in profile_image_url.lower():
+            import base64
+            def _encode_sharepoint_link(url: str) -> str:
+                base64_val = base64.b64encode(url.encode("utf-8")).decode("utf-8")
+                return "u!" + base64_val.rstrip("=").replace("/", "_").replace("+", "-")
+                
+            try:
+                encoded_url = _encode_sharepoint_link(profile_image_url)
+                headers = {"Authorization": f"Bearer {microsoft_access_token}"}
+                async with httpx.AsyncClient(timeout=15.0) as client:
+                    resp = await client.get(f"https://graph.microsoft.com/v1.0/shares/{encoded_url}/driveItem", headers=headers)
+                    if resp.status_code == 200:
+                        profile_image_url = resp.json().get("@microsoft.graph.downloadUrl", profile_image_url)
+            except Exception as e:
+                logger.warning("Failed to auto-resolve sharepoint image link: %s", e)
+
+        # The layout is now fully provided by the LLM via html_content.
         
         # Embed the image as base64 so it renders reliably in Playwright without Content-Disposition issues
         try:
             if profile_image_url.startswith("http"):
+                headers = {"User-Agent": "Mozilla/5.0"}
+                if microsoft_access_token and "sharepoint.com" in profile_image_url.lower():
+                    headers["Authorization"] = f"Bearer {microsoft_access_token}"
+                    
                 async with httpx.AsyncClient(timeout=15.0, follow_redirects=True) as client:
-                    img_resp = await client.get(profile_image_url)
+                    img_resp = await client.get(profile_image_url, headers=headers)
                     img_resp.raise_for_status()
-                    img_b64 = base64.b64encode(img_resp.content).decode("utf-8")
-                    content_type = img_resp.headers.get("content-type", "image/jpeg")
-                    profile_image_url = f"data:{content_type};base64,{img_b64}"
+                    content_type = img_resp.headers.get("content-type", "").lower()
+                    if "text/html" in content_type:
+                        profile_image_url = f"https://ui-avatars.com/api/?name=User&size=512&background=random"
+                    else:
+                        img_b64 = base64.b64encode(img_resp.content).decode("utf-8")
+                        if "octet-stream" in content_type or not content_type.startswith("image/"):
+                            content_type = "image/jpeg"
+                        profile_image_url = f"data:{content_type};base64,{img_b64}"
         except Exception as exc:
             logger.warning("Failed to fetch profile image for base64 embedding: %s", exc)
+            profile_image_url = f"https://ui-avatars.com/api/?name=User&size=512&background=random"
             
         html_content = html_content.replace("{{profile_image_url}}", profile_image_url)
 
@@ -483,7 +501,7 @@ def make_tools(microsoft_access_token: str) -> list:
         if not link:
             return "Failed to get direct download URL for the banner."
             
-        return f"Public Link: {link}"
+        return link
 
     return [
         search_drive_items,
